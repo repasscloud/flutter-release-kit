@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'config.dart';
+import 'links.dart';
 
 /// Flutter cannot cross-compile desktop or Apple targets.
 String? hostProblem(Target t) {
@@ -25,7 +26,7 @@ String? releaseSupportProblem(Target t) {
     case Target.macos:
     case Target.windows:
       return 'release signing for ${t.name} is not set up in frk yet (quick builds work; '
-          'see docs/RELEASING.md, part 9)';
+          'see ${guidePart(9)})';
     case Target.android:
     case Target.web:
     case Target.linux:

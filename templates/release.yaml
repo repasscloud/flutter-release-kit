@@ -1,5 +1,5 @@
 # release.yaml – read by `frk` (flutter-release-kit). Commit this file; it holds no secrets.
-# Full guide: flutter-release-kit/docs/RELEASING.md
+# Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
 
 # Short lower-case name. Used for artifact names (dist/vX.Y.Z/<app>-X.Y.Z+N.aab)
 # and, by default, the secrets folder ~/.config/flutter-release/<app>/.

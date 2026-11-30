@@ -21,8 +21,7 @@ Map<String, String> childEnvironment({
   Map<String, String> extra = const {},
   List<String> strip = const [],
 }) {
-  final env = Map<String, String>.of(Platform.environment)
-    ..removeWhere((key, _) => strip.any(key.startsWith));
+  final env = Map<String, String>.of(Platform.environment)..removeWhere((key, _) => strip.any(key.startsWith));
   env.addAll(extra);
   return env;
 }
@@ -83,8 +82,7 @@ String captureOrThrow(
   String? workingDirectory,
   Map<String, String>? environment,
 }) {
-  final result = capture(executable, args,
-      workingDirectory: workingDirectory, environment: environment);
+  final result = capture(executable, args, workingDirectory: workingDirectory, environment: environment);
   if (result.exitCode != 0) {
     final detail = '${result.stderr}'.trim();
     throw FrkException('$what${detail.isEmpty ? '' : ':\n$detail'}');
@@ -94,9 +92,7 @@ String captureOrThrow(
 
 /// Full path of [tool] on PATH, or null.
 String? which(String tool) {
-  final result = Platform.isWindows
-      ? capture('where', [tool])
-      : capture('/usr/bin/env', ['which', tool]);
+  final result = Platform.isWindows ? capture('where', [tool]) : capture('/usr/bin/env', ['which', tool]);
   if (result.exitCode != 0) return null;
   final first = '${result.stdout}'.trim().split(RegExp(r'\r?\n')).first;
   return first.isEmpty ? null : first;

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // frk release signing – paste into android/app/build.gradle.kts.
-// See flutter-release-kit/docs/RELEASING.md, part 3.
+// Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md (part 3)
 //
 // Release signing is opt-in: only `frk release` sets FRK_RELEASE_SIGNING=1 and
 // the FRK_ANDROID_* variables (read from ~/.config/flutter-release/<app>/

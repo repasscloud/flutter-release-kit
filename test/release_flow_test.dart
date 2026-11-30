@@ -54,8 +54,7 @@ exit 0
 ''');
     Process.runSync('chmod', ['+x', p.join(fakeBin, 'flutter')]);
     File(p.join(repo, 'pubspec.yaml')).writeAsStringSync('name: demo\nversion: 1.0.0+5\n');
-    File(p.join(repo, 'release.yaml'))
-        .writeAsStringSync('app: demo\nchangelog: required\ntargets: [web]\n');
+    File(p.join(repo, 'release.yaml')).writeAsStringSync('app: demo\nchangelog: required\ntargets: [web]\n');
     File(p.join(repo, 'CHANGELOG.md')).writeAsStringSync('# Changelog\n\n## [1.1.0] - 2026-12-01\n- x\n');
     File(p.join(repo, '.gitignore')).writeAsStringSync('/dist/\n/build/\n.flutter-calls\n');
     git(['init', '-q', '-b', 'main']);

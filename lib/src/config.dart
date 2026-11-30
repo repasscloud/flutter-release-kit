@@ -3,14 +3,15 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import 'links.dart';
 import 'shell.dart';
 
 enum Target { android, ios, macos, windows, linux, web }
 
 Target parseTarget(String name) => Target.values.firstWhere(
       (t) => t.name == name.trim().toLowerCase(),
-      orElse: () => throw FrkException(
-          "unknown target '$name'. Targets: ${Target.values.map((t) => t.name).join(', ')}."),
+      orElse: () =>
+          throw FrkException("unknown target '$name'. Targets: ${Target.values.map((t) => t.name).join(', ')}."),
     );
 
 enum ChangelogPolicy { required, optional }
@@ -111,9 +112,8 @@ AppConfig loadConfig([String? start]) {
     if (file.existsSync()) return parseConfig(file.readAsStringSync(), root: dir.path);
     final parent = dir.parent;
     if (parent.path == dir.path) {
-      throw FrkException(
-          'no $configFileName found here or in a parent folder. Copy templates/release.yaml '
-          'from flutter-release-kit into the app repository (see docs/RELEASING.md, part 3).');
+      throw FrkException('no $configFileName found here or in a parent folder. In the app repository run '
+          '`frk init` to create one (guide: ${guidePart(3)}).');
     }
     dir = parent;
   }
@@ -128,8 +128,18 @@ AppConfig parseConfig(String text, {required String root}) {
   }
   final top = _map(doc, configFileName);
   _onlyKeys(top, configFileName, {
-    'app', 'branch', 'changelog', 'checks', 'targets', 'android', 'ios', 'macos',
-    'windows', 'linux', 'web', 'dev',
+    'app',
+    'branch',
+    'changelog',
+    'checks',
+    'targets',
+    'android',
+    'ios',
+    'macos',
+    'windows',
+    'linux',
+    'web',
+    'dev',
   });
 
   final app = _string(top, 'app', configFileName, required: true)!;
@@ -138,8 +148,7 @@ AppConfig parseConfig(String text, {required String root}) {
   }
   final changelogName = _string(top, 'changelog', configFileName) ?? 'optional';
   final changelog = ChangelogPolicy.values.firstWhere((c) => c.name == changelogName,
-      orElse: () =>
-          throw FrkException("$configFileName: changelog must be 'required' or 'optional'."));
+      orElse: () => throw FrkException("$configFileName: changelog must be 'required' or 'optional'."));
   final checks = _stringList(top, 'checks', configFileName) ?? ['analyze', 'test'];
   for (final c in checks) {
     if (c != 'analyze' && c != 'test') {
@@ -150,8 +159,7 @@ AppConfig parseConfig(String text, {required String root}) {
   if (targetNames == null || targetNames.isEmpty) {
     throw FrkException('$configFileName: list the targets this app ships, e.g. targets: [android, web].');
   }
-  final targets = targetNames.map(parseTarget).toSet().toList()
-    ..sort((a, b) => a.index.compareTo(b.index));
+  final targets = targetNames.map(parseTarget).toSet().toList()..sort((a, b) => a.index.compareTo(b.index));
 
   final release = <Target, BuildOptions>{};
   final pre = <Target, List<String>>{};
@@ -204,7 +212,10 @@ AppConfig parseConfig(String text, {required String root}) {
       final where = '$configFileName dev.${t.name}';
       final section = _map(entry.value, where);
       _onlyKeys(section, where, {
-        'flavor', 'entrypoint', 'args', if (t == Target.android) 'guard_component',
+        'flavor',
+        'entrypoint',
+        'args',
+        if (t == Target.android) 'guard_component',
       });
       dev[t] = DevOptions(
         flavor: _string(section, 'flavor', where),
@@ -230,8 +241,7 @@ AppConfig parseConfig(String text, {required String root}) {
 }
 
 /// `AB:cd:...` or `abcd...` -> `ABCD...`.
-String normaliseFingerprint(String value) =>
-    value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
+String normaliseFingerprint(String value) => value.replaceAll(RegExp(r'[^0-9A-Fa-f]'), '').toUpperCase();
 
 YamlMap _map(Object? value, String where) {
   if (value is YamlMap) return value;

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'links.dart';
 import 'shell.dart';
 
 /// Root for per-app secrets. `FRK_CONFIG_HOME` overrides it (used by tests).
@@ -11,8 +12,7 @@ String secretsRoot() {
   return p.join(homeDir(), '.config', 'flutter-release');
 }
 
-String homeDir() =>
-    Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? Directory.current.path;
+String homeDir() => Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? Directory.current.path;
 
 String expandHome(String path) {
   if (path == '~') return homeDir();
@@ -93,14 +93,14 @@ class AndroidSigning {
     'ANDROID_KEY_PASSWORD',
   };
 
-  static String pathFor(String secretsName) =>
-      p.join(secretsRoot(), secretsName, 'android-signing.env');
+  static String pathFor(String secretsName) => p.join(secretsRoot(), secretsName, 'android-signing.env');
 
   /// Loads and validates the file. Does not check permissions (see doctor).
   static AndroidSigning load(String secretsName, {required String repoRoot}) {
     final file = pathFor(secretsName);
     if (!File(file).existsSync()) {
-      throw FrkException('$file not found. Create it (docs/RELEASING.md, part 3) or run: frk keys init android');
+      throw FrkException('$file not found. Run `frk keys init android` for a new key, or create it '
+          'for an existing key (${guidePart(3)}).');
     }
     if (!isPrivate(file)) {
       throw FrkException(
@@ -128,7 +128,7 @@ class AndroidSigning {
     );
   }
 
-  /// Variables read by the frk Gradle snippet (templates/android-signing.gradle.kts).
+  /// Variables read by the frk Gradle snippet (`frk init` prints it).
   Map<String, String> get gradleEnvironment => {
         'FRK_RELEASE_SIGNING': '1',
         'FRK_ANDROID_KEYSTORE': keystore,

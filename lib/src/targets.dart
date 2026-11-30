@@ -32,8 +32,7 @@ Future<void> quickBuild(AppConfig cfg, Target t, {required String mode, required
   final args = ['build', _buildSubcommand[t]!, '--$mode', ...options.flutterArgs];
   if (t == Target.ios) args.add('--no-codesign'); // signing happens on deploy (Xcode team)
   // Never pick up release signing for a quick build, even if exported in the shell.
-  await exec('flutter', args,
-      workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
+  await exec('flutter', args, workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
 }
 
 /// Builds, installs and starts the app on [device]. With [resident] it stays

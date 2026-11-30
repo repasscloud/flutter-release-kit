@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:flutter_release_kit/src/commands/build.dart';
 import 'package:flutter_release_kit/src/commands/doctor.dart';
+import 'package:flutter_release_kit/src/commands/init.dart';
 import 'package:flutter_release_kit/src/commands/keys.dart';
 import 'package:flutter_release_kit/src/commands/release.dart';
 import 'package:flutter_release_kit/src/config.dart';
 import 'package:flutter_release_kit/src/devices.dart';
 import 'package:flutter_release_kit/src/git.dart';
+import 'package:flutter_release_kit/src/links.dart';
 import 'package:flutter_release_kit/src/shell.dart';
 import 'package:flutter_release_kit/src/targets.dart';
 import 'package:flutter_release_kit/src/version.dart';
@@ -17,10 +19,12 @@ frk – build, deploy and release Flutter apps, the same way in every app.
 
 Run it anywhere inside an app repository that has a release.yaml.
 
+  frk init [--gradle]                    create release.yaml for this app (--gradle: print the signing snippet)
   frk doctor [--fix]                     check tools, config, keys and file permissions
   frk version                            show the current version, last release and next build
   frk keys init android [--dname "..."]  create a new upload key for this app (new apps only)
 
+  frk devices                            list phones, emulators and simulators you can run on
   frk run [device] [-- flutter args]     run with hot reload (no device: list devices)
   frk build <targets|all> [--debug] [--prod]
                                          quick build; raises the build number (not committed)
@@ -31,7 +35,7 @@ Run it anywhere inside an app repository that has a release.yaml.
                                          signed release: checks, commit, build, verify, tag (never pushes)
 
 Targets: android ios macos windows linux web  (several: `android web` or `android,web`)
-Full guide: flutter-release-kit/docs/RELEASING.md''';
+Full guide: $guideUrl''';
 
 Future<void> main(List<String> argv) async {
   try {
@@ -58,6 +62,10 @@ Future<int> _main(List<String> argv) async {
     info(usage);
     return 0;
   }
+  if (argv.first == '--version') {
+    info('frk $packageVersion');
+    return 0;
+  }
   final command = argv.first;
   // Everything after `--` goes to flutter unchanged (frk run only).
   final dashDash = argv.indexOf('--');
@@ -65,6 +73,12 @@ Future<int> _main(List<String> argv) async {
   final passthrough = dashDash < 0 ? <String>[] : argv.sublist(dashDash + 1);
 
   switch (command) {
+    case 'init':
+      final a = (ArgParser()..addFlag('gradle', negatable: false)).parse(rest);
+      _noPositional(a);
+      init(gradleOnly: a.flag('gradle'));
+      return 0;
+
     case 'doctor':
       final a = (ArgParser()..addFlag('fix', negatable: false)).parse(rest);
       _noPositional(a);
@@ -87,6 +101,11 @@ Future<int> _main(List<String> argv) async {
       await keysInitAndroid(loadConfig(), dname: a.option('dname'));
       return 0;
 
+    case 'devices':
+      _noPositional(ArgParser().parse(rest));
+      printTargets();
+      return 0;
+
     case 'run':
       final a = (ArgParser()
             ..addFlag('release', negatable: false)
@@ -100,7 +119,11 @@ Future<int> _main(List<String> argv) async {
       }
       if (a.rest.length > 1) throw UsageException('quote device names with spaces: frk run "iPhone 17"');
       final device = await resolveDevice(a.rest.single);
-      final mode = a.flag('release') ? 'release' : a.flag('profile') ? 'profile' : 'debug';
+      final mode = a.flag('release')
+          ? 'release'
+          : a.flag('profile')
+              ? 'profile'
+              : 'debug';
       info('Running on ${device.name} (${device.platform?.name}, $mode)');
       await runOnDevice(cfg, device, mode: mode, prod: a.flag('prod'), resident: true, extra: passthrough);
       return 0;
@@ -147,4 +170,3 @@ Future<int> _main(List<String> argv) async {
 void _noPositional(ArgResults a) {
   if (a.rest.isNotEmpty) throw UsageException('unexpected: ${a.rest.join(' ')}');
 }
-

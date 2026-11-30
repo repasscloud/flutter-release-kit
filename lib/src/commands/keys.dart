@@ -38,17 +38,34 @@ Future<void> keysInitAndroid(AppConfig cfg, {String? dname}) async {
   final env = childEnvironment(extra: {'FRK_KEYTOOL_PASS': password});
   captureOrThrow(
     'keytool',
-    ['-genkeypair', '-keystore', keystore, '-storetype', 'PKCS12', '-keyalg', 'RSA',
-      '-keysize', '4096', '-validity', '10000', '-alias', 'upload', '-dname', name,
-      '-storepass:env', 'FRK_KEYTOOL_PASS', '-keypass:env', 'FRK_KEYTOOL_PASS'],
+    [
+      '-genkeypair',
+      '-keystore',
+      keystore,
+      '-storetype',
+      'PKCS12',
+      '-keyalg',
+      'RSA',
+      '-keysize',
+      '4096',
+      '-validity',
+      '10000',
+      '-alias',
+      'upload',
+      '-dname',
+      name,
+      '-storepass:env',
+      'FRK_KEYTOOL_PASS',
+      '-keypass:env',
+      'FRK_KEYTOOL_PASS'
+    ],
     what: 'keytool could not create the key',
     environment: env,
   );
   makePrivate(keystore);
   captureOrThrow(
     'keytool',
-    ['-export', '-rfc', '-keystore', keystore, '-alias', 'upload', '-file', pem,
-      '-storepass:env', 'FRK_KEYTOOL_PASS'],
+    ['-export', '-rfc', '-keystore', keystore, '-alias', 'upload', '-file', pem, '-storepass:env', 'FRK_KEYTOOL_PASS'],
     what: 'keytool could not export the certificate',
     environment: env,
   );
@@ -89,10 +106,17 @@ String _askDname() {
   info('Certificate details (shown to nobody but Google; use your business details):');
   final cn = prompt('  Name (CN), e.g. company or your name');
   final o = prompt('  Organisation (O)', defaultValue: cn);
-  final l = prompt('  City (L)', defaultValue: 'Sydney');
-  final st = prompt('  State (ST)', defaultValue: 'NSW');
-  final c = prompt('  Country code (C)', defaultValue: 'AU');
+  final l = prompt('  City (L)');
+  final st = prompt('  State or region (ST)');
+  final c = prompt('  Two-letter country code (C), e.g. US, GB, AU').toUpperCase();
   if (cn.isEmpty) throw FrkException('a name is required.');
+  if (!RegExp(r'^[A-Z]{2}$').hasMatch(c)) throw FrkException('the country code must be two letters.');
   String esc(String v) => v.replaceAll(',', r'\,');
-  return 'CN=${esc(cn)}, O=${esc(o)}, L=${esc(l)}, ST=${esc(st)}, C=${esc(c)}';
+  return [
+    'CN=${esc(cn)}',
+    if (o.isNotEmpty) 'O=${esc(o)}',
+    if (l.isNotEmpty) 'L=${esc(l)}',
+    if (st.isNotEmpty) 'ST=${esc(st)}',
+    'C=$c',
+  ].join(', ');
 }

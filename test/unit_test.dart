@@ -65,7 +65,7 @@ void main() {
   group('release.yaml', () {
     test('parses a full config', () {
       final cfg = parseConfig('''
-app: health-journal
+app: my-app
 changelog: optional
 targets: [android, ios, web]
 android:
@@ -81,11 +81,10 @@ web:
 ''', root: '/tmp/x');
       expect(cfg.branch, 'main');
       expect(cfg.targets, [Target.android, Target.ios, Target.web]);
-      expect(cfg.android!.secrets, 'health-journal');
+      expect(cfg.android!.secrets, 'my-app');
       expect(cfg.android!.uploadCertSha256, 'ABCD');
       expect(cfg.releaseOptions(Target.android).flutterArgs, ['--flavor', 'production']);
-      expect(cfg.devOptions(Target.android).flutterArgs,
-          ['--flavor', 'review', '-t', 'lib/main_review.dart']);
+      expect(cfg.devOptions(Target.android).flutterArgs, ['--flavor', 'review', '-t', 'lib/main_review.dart']);
       expect(cfg.devOptions(Target.web).flutterArgs, ['--wasm']);
       expect(cfg.pre[Target.web], ['scripts/web.sh', 'setup']);
       expect(cfg.checks, ['analyze', 'test']);
@@ -119,8 +118,7 @@ web:
     });
 
     test('rejects unknown keys and junk lines', () {
-      expect(() => parseEnvFile('PASSWORD=x\n', name: 'f', allowed: AndroidSigning.keys),
-          throwsA(isA<FrkException>()));
+      expect(() => parseEnvFile('PASSWORD=x\n', name: 'f', allowed: AndroidSigning.keys), throwsA(isA<FrkException>()));
       expect(() => parseEnvFile('just text\n', name: 'f'), throwsA(isA<FrkException>()));
     });
 
@@ -137,6 +135,5 @@ web:
       makePrivate(dir.path);
       expect(octal(permissionBits(dir.path)!), '700');
     });
-
   });
 }

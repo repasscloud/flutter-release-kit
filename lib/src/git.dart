@@ -14,12 +14,12 @@ class Git {
   String get branch => _git(['branch', '--show-current'], what: 'could not read the branch').trim();
 
   /// Tracked files with uncommitted changes (staged or not).
-  List<String> changedTrackedFiles() => _git(['status', '--porcelain', '--untracked-files=no'],
-          what: 'git status failed')
-      .split('\n')
-      .where((l) => l.trim().isNotEmpty)
-      .map((l) => l.substring(3).trim())
-      .toList();
+  List<String> changedTrackedFiles() =>
+      _git(['status', '--porcelain', '--untracked-files=no'], what: 'git status failed')
+          .split('\n')
+          .where((l) => l.trim().isNotEmpty)
+          .map((l) => l.substring(3).trim())
+          .toList();
 
   bool get hasUntrackedFiles =>
       _git(['status', '--porcelain'], what: 'git status failed').split('\n').any((l) => l.startsWith('??'));
@@ -34,8 +34,7 @@ class Git {
     return changed.isNotEmpty && changed.every((l) => l.substring(1).startsWith('version:'));
   }
 
-  bool hasRemote(String name) =>
-      capture('git', ['remote', 'get-url', name], workingDirectory: root).exitCode == 0;
+  bool hasRemote(String name) => capture('git', ['remote', 'get-url', name], workingDirectory: root).exitCode == 0;
 
   void fetchTags(String remote) =>
       _git(['fetch', '--tags', '--quiet', remote], what: 'git fetch --tags $remote failed');
@@ -52,20 +51,17 @@ class Git {
   bool isTracked(String path) =>
       capture('git', ['ls-files', '--error-unmatch', path], workingDirectory: root).exitCode == 0;
 
-  bool isIgnored(String path) =>
-      capture('git', ['check-ignore', '-q', path], workingDirectory: root).exitCode == 0;
+  bool isIgnored(String path) => capture('git', ['check-ignore', '-q', path], workingDirectory: root).exitCode == 0;
 
   void commitFile(String file, String message) {
     _git(['add', '--', file], what: 'git add failed');
     _git(['commit', '-q', '-m', message, '--', file], what: 'git commit failed');
   }
 
-  void annotatedTag(String tag, String message) =>
-      _git(['tag', '-a', tag, '-m', message], what: 'git tag failed');
+  void annotatedTag(String tag, String message) => _git(['tag', '-a', tag, '-m', message], what: 'git tag failed');
 
   /// Undoes the last commit, restoring files it changed (tree must be clean).
   void undoLastCommit() => _git(['reset', '-q', '--keep', 'HEAD~1'], what: 'git reset failed');
 
-  void restoreFile(String file) =>
-      _git(['checkout', 'HEAD', '--', file], what: 'git checkout failed');
+  void restoreFile(String file) => _git(['checkout', 'HEAD', '--', file], what: 'git checkout failed');
 }

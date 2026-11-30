@@ -6,6 +6,7 @@ import '../android_tools.dart';
 import '../config.dart';
 import '../git.dart';
 import '../host.dart';
+import '../links.dart';
 import '../secrets.dart';
 import '../shell.dart';
 import '../targets.dart';
@@ -51,7 +52,8 @@ Future<void> release(
   step('Checking the repository');
   final branch = git.branch;
   if (branch != cfg.branch) {
-    throw FrkException("releases are made from '${cfg.branch}', but you are on '${branch.isEmpty ? '(detached)' : branch}'. "
+    throw FrkException(
+        "releases are made from '${cfg.branch}', but you are on '${branch.isEmpty ? '(detached)' : branch}'. "
         'Run: git checkout ${cfg.branch}');
   }
   final changed = git.changedTrackedFiles();
@@ -231,7 +233,7 @@ Nothing has been pushed. Next:
     info('''
   $n. Upload dist/$tag/$baseName.aab in Google Play Console:
        Test and release > Testing > Internal testing > Create new release
-       (full steps: flutter-release-kit/docs/RELEASING.md, part 6)''');
+       (full steps: ${guidePart(6)})''');
     n++;
   }
   if (artifacts.containsKey(Target.web)) {

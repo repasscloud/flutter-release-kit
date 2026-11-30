@@ -26,8 +26,7 @@ class PubspecVersion {
 Version parseReleaseTag(String tag) {
   final match = _releaseTag.firstMatch(tag.trim());
   if (match == null) {
-    throw FrkException(
-        "'$tag' is not a release version. Use the form vX.Y.Z, for example v1.4.0.");
+    throw FrkException("'$tag' is not a release version. Use the form vX.Y.Z, for example v1.4.0.");
   }
   return Version(int.parse(match[1]!), int.parse(match[2]!), int.parse(match[3]!));
 }
@@ -57,8 +56,7 @@ PubspecVersion readPubspecVersion(String pubspec) {
 /// Returns [pubspec] with only the version line changed (comments kept).
 String writePubspecVersion(String pubspec, Version name, int build) {
   readPubspecVersion(pubspec); // validates there is exactly one line
-  return pubspec.replaceFirstMapped(
-      _pubspecVersionLine, (m) => '${m[1]}$name+$build${m[4] ?? ''}');
+  return pubspec.replaceFirstMapped(_pubspecVersionLine, (m) => '${m[1]}$name+$build${m[4] ?? ''}');
 }
 
 /// Why [requested] can't be released, or null when it can.
@@ -66,8 +64,7 @@ String writePubspecVersion(String pubspec, Version name, int build) {
 /// With tags, the new version must be strictly higher than the highest tag.
 /// Without any tags (first release), it must be at least the pubspec version,
 /// so an app that has never been tagged can release the version it already says.
-String? releaseVersionProblem(Version requested,
-    {required Version? lastTag, required Version pubspec}) {
+String? releaseVersionProblem(Version requested, {required Version? lastTag, required Version pubspec}) {
   if (lastTag != null) {
     if (requested <= lastTag) {
       return 'v$requested is not higher than the last release v$lastTag. '

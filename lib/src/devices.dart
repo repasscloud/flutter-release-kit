@@ -34,8 +34,7 @@ List<Device> runningDevices() {
   return [
     for (final d in list.cast<Map<String, dynamic>>())
       if (d['isSupported'] != false)
-        Device('${d['id']}', '${d['name']}', _platformOf('${d['targetPlatform']}'),
-            emulator: d['emulator'] == true),
+        Device('${d['id']}', '${d['name']}', _platformOf('${d['targetPlatform']}'), emulator: d['emulator'] == true),
   ];
 }
 
@@ -79,7 +78,8 @@ List<Simulator> shutDownSimulators() {
     for (final k in keys)
       for (final d in (runtimes[k] as List).cast<Map<String, dynamic>>())
         if (d['state'] == 'Shutdown')
-          Simulator('${d['udid']}', '${d['name']}', k.split('.').last.replaceFirst('iOS-', 'iOS ').replaceAll('-', '.')),
+          Simulator(
+              '${d['udid']}', '${d['name']}', k.split('.').last.replaceFirst('iOS-', 'iOS ').replaceAll('-', '.')),
   ];
 }
 
@@ -109,7 +109,10 @@ void printTargets() {
       info('  ${s.name.padRight(32)} ${s.runtime.padRight(8)} id: ${s.udid}');
     }
   }
-  info('\nUse a name or id, e.g.  frk run "${devices.isNotEmpty ? devices.first.name : 'iPhone 17'}"');
+  final example = devices.isNotEmpty ? devices.first.name : 'iPhone 17';
+  info('\nUse a name or id:');
+  info('  frk run "$example"                hot reload');
+  info('  frk build --deploy "$example"     quick build, install and launch');
 }
 
 /// Finds [query] among running devices, shut-down simulators and emulators,

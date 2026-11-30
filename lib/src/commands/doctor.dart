@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../android_tools.dart';
 import '../config.dart';
 import '../git.dart';
+import '../links.dart';
 import '../secrets.dart';
 import '../shell.dart';
 import '../version.dart';
@@ -69,7 +70,7 @@ int doctor({required bool fix}) {
     if (gradle.existsSync() && gradle.readAsStringSync().contains('FRK_RELEASE_SIGNING')) {
       r.ok('android/app/build.gradle.kts has the frk signing snippet');
     } else {
-      r.bad('android/app/build.gradle.kts has no frk signing snippet (templates/android-signing.gradle.kts)');
+      r.bad('android/app/build.gradle.kts has no frk signing snippet (run `frk init --gradle` to print it)');
     }
     for (final legacy in ['android/key.properties', 'android.keystore']) {
       if (File(p.join(cfg.root, legacy)).existsSync()) {
@@ -86,7 +87,7 @@ int doctor({required bool fix}) {
       _checkPrivate(r, path, fix: fix);
     }
     if (!File(file).existsSync()) {
-      r.bad('$file not found (docs/RELEASING.md part 3, or `frk keys init android`)');
+      r.bad('$file not found (`frk keys init android`, or ${guidePart(3)})');
     } else {
       try {
         final signing = AndroidSigning.load(a.secrets, repoRoot: cfg.root);
