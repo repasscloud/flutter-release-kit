@@ -1,0 +1,39 @@
+# release.yaml – read by `frk` (flutter-release-kit). Commit this file; it holds no secrets.
+# Full guide: flutter-release-kit/docs/RELEASING.md
+
+# Short lower-case name. Used for artifact names (dist/vX.Y.Z/<app>-X.Y.Z+N.aab)
+# and, by default, the secrets folder ~/.config/flutter-release/<app>/.
+app: my-app
+
+# Releases are only made from this branch (default: main).
+branch: main
+
+# required: `frk release vX.Y.Z` stops unless CHANGELOG.md has "## [X.Y.Z] - date".
+# optional: it only reports whether the section exists.
+changelog: required
+
+# Run before every release build (remove one, or use [] for none).
+checks: [analyze, test]
+
+# Every target this app ships. `frk release vX.Y.Z --all` means all of these.
+targets: [android, ios, web]
+
+android:
+  application_id: com.example.myapp       # must match android/app/build.gradle.kts
+  release_artifacts: [aab]                # aab = Google Play; add apk for sideloading
+  # secrets: my-app                       # folder under ~/.config/flutter-release/ (default: app)
+  # upload_cert_sha256: AB:CD:...         # `frk doctor` prints this; pin it to catch a wrong keystore
+  # flavor: production                    # only if the app uses Android product flavors
+  # entrypoint: lib/main.dart             # only if not lib/main.dart
+  # build_args: []                        # extra `flutter build` arguments
+
+# web:
+#   pre: [scripts/web-setup.sh]           # command run before building/running for web
+#   build_args: [--wasm, --dart-define=DEMO_MODE=true]
+
+# Quick builds, deploys and `frk run` use these instead of the release settings.
+# dev:
+#   android:
+#     flavor: review
+#     entrypoint: lib/main_review.dart
+#     guard_component: .ReviewEntry       # never replace an installed app that lacks this activity

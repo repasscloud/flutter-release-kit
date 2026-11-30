@@ -1,0 +1,921 @@
+# Building, deploying and releasing Flutter apps with `frk`
+
+This guide covers everything from setting up a new machine to a release that's
+live on Google Play. Every app uses the same commands, so what you learn on one
+app applies to all of them.
+
+- [Part 1 – Concepts you need](#part-1--concepts-you-need)
+- [Part 2 – One-time setup on a computer](#part-2--one-time-setup-on-a-computer)
+- [Part 3 – Adding frk to a Flutter app](#part-3--adding-frk-to-a-flutter-app)
+- [Part 4 – Day to day: run, quick build, deploy](#part-4--day-to-day-run-quick-build-deploy)
+- [Part 5 – Making a release](#part-5--making-a-release)
+- [Part 6 – Uploading to Google Play](#part-6--uploading-to-google-play)
+- [Part 7 – After the release](#part-7--after-the-release)
+- [Part 8 – Troubleshooting](#part-8--troubleshooting)
+- [Part 9 – Not set up yet: iOS, macOS, Windows, Linux machines](#part-9--not-set-up-yet)
+- [Cheat sheet](#cheat-sheet)
+
+---
+
+## Part 1 – Concepts you need
+
+### Version and build number
+
+Every Flutter app has one line in `pubspec.yaml`:
+
+```yaml
+version: 1.4.0+27
+#        ^^^^^ ^^
+#        |     build number (Android "versionCode", iOS "CFBundleVersion")
+#        version name (what users see: "1.4.0")
+```
+
+| | Version name `1.4.0` | Build number `27` |
+|---|---|---|
+| Who sees it | Users, in the store and in Settings | Stores and the OS only |
+| Who changes it | **You**, when you release: `frk release v1.4.0 ...` | **frk**, automatically. It goes up by 1 on every `frk build` and every `frk release` |
+| Rule | Must be higher than the last release (frk enforces this) | Must never repeat or go down. Google Play rejects a build number it has already received, **even on a test track** |
+
+- `vX.Y.Z` is the *release tag* format, e.g. `v1.4.0`. The `v` is part of the
+  tag, not of the version, so `pubspec.yaml` says `1.4.0`.
+- Choosing X.Y.Z (semantic versioning):
+  - X (major) for big or breaking changes;
+  - Y (minor) for new features;
+  - Z (patch) for fixes only.
+- frk compares versions as numbers, not text, so `v1.0.10` counts as higher
+  than `v1.0.9`.
+
+### Where the "last release" comes from
+
+A release is a **git tag** `vX.Y.Z` on the commit that built it. When you run
+`frk release`:
+
+- It first runs `git fetch --tags`, so a release you made on another computer
+  counts too.
+- It takes the highest `vX.Y.Z` tag as the last release.
+- If the app has no tags yet, the new version must be at least the version
+  already in `pubspec.yaml`. This lets an app that has never been released ship
+  its first version.
+
+### The three Android keys
+
+Android apps are signed. Three different keys are involved, and confusing them
+is the most common release problem.
+
+| Key | Where it lives | Used for |
+|---|---|---|
+| **Debug key** | `~/.android/debug.keystore`, created automatically by the Android SDK | `flutter run`, `frk run`, `frk build`. Never for anything you give to users. frk refuses to release a debug-signed build |
+| **Upload key** | `~/.android-keys/<app>/upload.p12` (yours) | `frk release` signs the `.aab` with it, which proves to Google the upload came from you |
+| **App signing key** | Held by Google (Play App Signing) | Google re-signs your app with it before sending it to phones |
+
+- **Play App Signing** is what lets Google keep the real signing key. You
+  choose it once, when you create the app in Play Console (part 6).
+  - Losing the **upload key** is recoverable: Google can reset it in a few days.
+  - Losing the **app signing key** would mean you can never update the app. With
+    Play App Signing, Google holds that key, so you can't lose it.
+- **Apps that are also sideloaded** (APK on GitHub, like My Little CRM): users
+  can only install an update over an existing app if both are signed with the
+  *same* key. Such apps upload their own key to Google ("Use a different key"
+  in Play Console). The Play build and the GitHub APK then match. For these
+  apps, the key in `~/.android-keys` *is* the app signing key, so **it must
+  never be lost**.
+
+### One key per app
+
+Every app gets its own key:
+
+- If one key leaks, only that app is affected.
+- You can transfer or sell an app on its own.
+- Existing apps can't change their app signing key, so there is nothing to
+  gain by sharing one.
+
+Every app uses the same layout:
+
+```
+~/.android-keys/                         mode 700  (only you can open it)
+  <app>/upload.p12                       mode 600  (only you can read it)
+  <app>/upload-certificate.pem           mode 600  (public certificate; Google asks for it on a key reset)
+~/.config/flutter-release/               mode 700
+  <app>/android-signing.env              mode 600  (path, alias and passwords)
+```
+
+- Nothing secret is ever inside a repository. `frk` reads
+  `android-signing.env` and passes the values **only** to the Gradle process
+  that signs the build. They are never written to disk elsewhere or printed.
+- Mode `700` means only your user can open the folder, and `600` means only
+  your user can read the file.
+- Run `frk doctor` to check all of this, and `frk doctor --fix` to correct the
+  permissions.
+
+### Which computer can build what
+
+Flutter can't cross-compile desktop or Apple apps:
+
+| Target | Can be built on |
+|---|---|
+| android | macOS, Windows, Linux |
+| web | macOS, Windows, Linux |
+| ios, macos | macOS only (needs Xcode) |
+| windows | Windows only |
+| linux | Linux only (a Linux VM or a spare Linux box works) |
+
+So on your Mac, `frk release vX.Y.Z --all` can't include windows or linux.
+
+- frk stops and tells you which targets this machine can't build. It never
+  skips a target silently.
+- Add `--skip-unavailable` to release everything this machine can build. See
+  part 9 for doing the rest from another machine.
+
+### Quick build compared with release
+
+| | `frk build` / `frk run` | `frk release` |
+|---|---|---|
+| Purpose | Testing on your own devices | Store or public builds |
+| Signing | Debug key | Your upload or release key, verified |
+| Build number | Goes up (left uncommitted) | Goes up (committed) |
+| Checks | None, for speed | `flutter analyze` and `flutter test` |
+| Git | Not touched | Release commit plus tag `vX.Y.Z` (**never pushed**) |
+| Output | Flutter's normal `build/` folder | `dist/vX.Y.Z/` with checksums and a release record |
+
+---
+
+## Part 2 – One-time setup on a computer
+
+Do this once per computer.
+
+### 2.1 Install the tools
+
+1. **Flutter.** Follow https://docs.flutter.dev/get-started/install. Then
+   check it:
+   ```sh
+   flutter doctor
+   ```
+2. **A JDK (17 or newer).** This provides `keytool`. Android Studio ships one.
+   To use it on macOS:
+   ```sh
+   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+   export PATH="$JAVA_HOME/bin:$PATH"
+   ```
+   Check it with `keytool -help`.
+3. **Android SDK build-tools and platform-tools.** In Android Studio, open
+   Settings → Languages & Frameworks → Android SDK → SDK Tools, and tick:
+   - Android SDK Build-Tools
+   - Android SDK Platform-Tools
+   - Android SDK Command-line Tools
+
+   These provide `apksigner`, `adb` and `apkanalyzer`.
+4. **macOS only: Xcode** from the App Store. Then run:
+   ```sh
+   sudo xcode-select --switch /Applications/Xcode.app
+   sudo xcodebuild -runFirstLaunch
+   ```
+5. **Git**, with your name and email set:
+   ```sh
+   git config --global user.name "..."
+   git config --global user.email "..."
+   ```
+
+### 2.2 Install frk
+
+The toolkit lives in its own repository, `~/Developer/flutter-release-kit`.
+
+```sh
+# 1. Get the toolkit. On this Mac it's already at ~/Developer/flutter-release-kit;
+#    on a new machine, clone it there first.
+cd ~/Developer/flutter-release-kit
+
+# 2. Install the `frk` command (and run this again after updating the toolkit).
+dart pub global activate --source path .
+
+# 3. Put Dart's global bin folder on your PATH (once). For zsh:
+echo 'export PATH="$PATH:$HOME/.pub-cache/bin"' >> ~/.zshrc
+source ~/.zshrc
+
+# 4. Check it works.
+frk --help
+```
+
+- Because frk is installed "from path", pulling or editing the toolkit updates
+  `frk` in every app immediately.
+- If `frk` prints `Resolving dependencies...` at the start, that's Dart
+  checking the toolkit's packages. It's harmless.
+
+### 2.3 Make the private folders
+
+`frk keys init` and `frk doctor --fix` do this for you. To do it by hand:
+
+```sh
+mkdir -p ~/.android-keys ~/.config/flutter-release
+chmod 700 ~/.android-keys ~/.config/flutter-release
+```
+
+### 2.4 Back up your keys, and check the backup works
+
+For each app, keep these together in one password-manager entry:
+
+- `~/.android-keys/<app>/upload.p12` (or `.jks`), as an attachment;
+- `~/.android-keys/<app>/upload-certificate.pem`, as an attachment, if present;
+- the keystore password, the key alias and the key password;
+- the SHA-256 fingerprint that `frk doctor` prints.
+
+Then **check the backup restores**:
+
+1. Download the attachment to a temporary folder.
+2. Run:
+   ```sh
+   keytool -list -v -keystore /path/to/downloaded/upload.p12
+   ```
+3. Type the saved password. You should see the alias, and a `SHA256:`
+   fingerprint matching the one `frk doctor` prints.
+4. Delete the temporary copy.
+
+A backup you have never restored doesn't count as a backup.
+
+### 2.5 Moving to a new computer
+
+1. Repeat 2.1 and 2.2.
+2. Copy `~/.android-keys/` and `~/.config/flutter-release/` across, for example
+   from your password-manager backup or with an encrypted external disk.
+3. Run `frk doctor --fix` in each app. It sets the permissions and checks every
+   key opens.
+
+---
+
+## Part 3 – Adding frk to a Flutter app
+
+Do this once per app. The steps are the same for every app.
+
+### 3.1 Add `release.yaml`
+
+1. Copy the template into the root of the app repository, next to
+   `pubspec.yaml`:
+   ```sh
+   cp ~/Developer/flutter-release-kit/templates/release.yaml ./release.yaml
+   ```
+2. Edit it. At a minimum set:
+   - `app:` a short lower-case name, such as `health-journal`. It's used for
+     artifact file names and the secrets folder name.
+   - `targets:` every platform this app ships, e.g. `[android, ios, web]`.
+   - `android.application_id:` must equal `applicationId` in
+     `android/app/build.gradle.kts`.
+   - `android.release_artifacts:` `[aab]` for Google Play only, or `[aab, apk]`
+     if you also hand out APKs.
+   - `changelog:`
+     - `required` means every release needs a `## [X.Y.Z] - YYYY-MM-DD`
+       section in `CHANGELOG.md`;
+     - `optional` means frk only reports whether one exists.
+3. Commit it. It holds no secrets.
+
+Every setting is described in the template. Two optional extras:
+
+- **Flavors.** If the app has Android product flavors, set `android.flavor` to
+  the one that ships, and `dev.android.flavor` to the one for testing.
+- **`dev.android.guard_component`.** frk then refuses to install a test build
+  over an installed app unless it has that activity. This protects a phone
+  that runs the real app with real data.
+
+### 3.2 Add the signing snippet to Gradle
+
+1. Open `android/app/build.gradle.kts`.
+2. Follow `templates/android-signing.gradle.kts`, which has three parts:
+   1. Two lines **above** `android {`: `frkReleaseSigning` and
+      `frkSigningValue`.
+   2. A `signingConfigs { if (frkReleaseSigning) { create("release") ... } }`
+      block **inside** the existing `android { }` block. Don't add a second
+      `android { }` block: Gradle applies both, and the last one wins.
+   3. `signingConfig = signingConfigs.getByName(if (frkReleaseSigning) "release" else "debug")`.
+      Put it on `buildTypes.release`, or, if the app uses flavors, on the
+      flavor that ships.
+3. Remove any old signing code, such as `key.properties` loading or other
+   environment variables.
+4. Check that ordinary builds still work and still use the debug key:
+   ```sh
+   flutter build apk --release
+   ```
+5. Commit the Gradle change.
+
+### 3.3 Create the key, or register an existing one
+
+**A brand new app** (it has never been uploaded to Play):
+
+```sh
+frk keys init android
+```
+
+It asks for certificate details (your business name, city, state, country) and
+a password of 12+ characters, typed twice and never shown. Then it:
+
+1. Creates `~/.android-keys/<app>/upload.p12`: a PKCS12 file holding a 4096-bit
+   RSA key valid for about 27 years, with alias `upload`.
+2. Exports `~/.android-keys/<app>/upload-certificate.pem`.
+3. Writes `~/.config/flutter-release/<app>/android-signing.env`.
+4. Sets the folders to 700 and the files to 600.
+5. Prints the SHA-256 fingerprint.
+
+frk never overwrites an existing key. Immediately afterwards:
+
+- Back up the key and password (2.4).
+- Paste the fingerprint into `release.yaml`:
+  ```yaml
+  android:
+    upload_cert_sha256: AB:CD:...
+  ```
+
+**An app that already has a key:**
+
+1. Create the settings file. `umask 077` makes the new file private from the
+   start:
+   ```sh
+   mkdir -p ~/.config/flutter-release/<app>
+   umask 077
+   cat > ~/.config/flutter-release/<app>/android-signing.env <<'EOF'
+   ANDROID_KEYSTORE=/Users/you/.android-keys/<app>/upload.p12
+   ANDROID_STORE_PASSWORD=...
+   ANDROID_KEY_ALIAS=...
+   ANDROID_KEY_PASSWORD=...
+   EOF
+   ```
+   For a PKCS12 file (`.p12`), the store password and the key password are the
+   same.
+2. Run `frk doctor --fix`.
+3. Delete any old copy of these values that's inside the repository, such as
+   `android/key.properties`. `frk doctor` warns while one exists.
+
+The format of `android-signing.env`:
+
+- one `KEY=value` per line;
+- no quotes;
+- the value is everything after the first `=`, so passwords may contain spaces,
+  `=` and `#`;
+- `ANDROID_KEYSTORE` must be an absolute path or start with `~/`, and must be
+  outside the repository.
+
+### 3.4 Run the doctor
+
+```sh
+frk doctor          # report
+frk doctor --fix    # also fix file permissions
+```
+
+Every line should be ✓:
+
+- **Tools:** flutter, git, keytool, apksigner, adb, and xcrun on a Mac.
+- **The app:** `release.yaml` is valid, the pubspec version, and the last
+  release tag.
+- **Signing:**
+  - the Gradle snippet is present;
+  - the settings file and keystore are mode 600 and their folders 700;
+  - the key opens with the stored password;
+  - the fingerprint matches `upload_cert_sha256`.
+
+### 3.5 Make sure `dist/` is ignored
+
+Add to `.gitignore`:
+
+```
+/dist/
+```
+
+### 3.6 Create the app in Play Console
+
+Do this before your first release. Part 6 covers it.
+
+---
+
+## Part 4 – Day to day: run, quick build, deploy
+
+### 4.1 See what you can run on
+
+```sh
+frk run
+```
+
+It lists:
+
+- connected phones, booted simulators, desktop and browsers;
+- Android emulators frk can start;
+- iOS simulators frk can boot.
+
+### 4.2 Run with hot reload
+
+```sh
+frk run "iPhone 17"            # boots the simulator if it's shut down
+frk run swoovr-pixel           # starts the Android emulator if needed
+frk run macos                  # desktop
+frk run chrome                 # web
+frk run <device id>            # when two devices share a name, frk asks for the id
+frk run "iPhone 17" --release  # release mode (not on simulators)
+frk run "Pixel 9" -- --dart-define=FOO=bar   # anything after -- goes to flutter run
+```
+
+- Uses the app's `dev:` settings (for example the review flavor), and debug
+  mode unless you say otherwise.
+- Doesn't change the build number.
+- Press `r` for hot reload, `R` for hot restart and `q` to quit.
+
+### 4.3 Quick build
+
+```sh
+frk build android              # debug-signed release-mode APK
+frk build android web          # several targets
+frk build android,web          # same thing
+frk build all                  # every target this machine can build
+frk build ios --debug          # debug mode: faster build, slower app
+frk build android --prod       # use the release flavor/entrypoint (still debug-signed)
+frk build android --no-bump    # don't raise the build number this time
+```
+
+Each quick build:
+
+1. Raises the build number in `pubspec.yaml` by 1, e.g. `1.0.0+3 → 1.0.0+4`,
+   and leaves it uncommitted.
+   - Commit it with your next change, or leave it: `frk release` accepts a
+     `pubspec.yaml` whose only change is the build number.
+2. Builds with the debug key and no checks. The output goes to Flutter's
+   normal `build/` folder.
+
+### 4.4 Quick deploy to a phone, emulator or simulator
+
+```sh
+frk build --deploy swoovr-pixel          # Android emulator (started if needed)
+frk build --deploy "iPhone 17"           # iOS simulator (booted if needed)
+frk build --deploy <phone id>            # a real phone over USB or Wi-Fi
+```
+
+1. Raises the build number.
+2. Builds, installs and launches the app on that device, then exits. Unlike
+   `frk run`, it doesn't stay attached.
+3. On Android with `guard_component` set, it first checks the installed app is
+   a dev build, and refuses otherwise.
+
+Notes for each kind of device:
+
+- **iOS simulators** only run debug builds, so frk switches to `--debug` for
+  them automatically.
+- **A real iPhone** needs your Apple developer team selected once:
+  1. Open `ios/Runner.xcworkspace` in Xcode.
+  2. Select Runner → Signing & Capabilities.
+  3. Tick "Automatically manage signing" and choose your Team.
+  4. Trust the developer profile on the phone: Settings → General → VPN &
+     Device Management.
+- **A real Android phone:**
+  1. Enable Developer options (tap Build number 7 times).
+  2. Turn on USB debugging.
+  3. Accept the "Allow USB debugging" prompt on the phone.
+- **A test build replacing a store build:** the debug key and your release key
+  differ, so Android can't install one over the other. Flutter then uninstalls
+  the app first, **which deletes its data**. Use an emulator, or a phone that
+  only has test builds.
+
+---
+
+## Part 5 – Making a release
+
+### 5.1 Before you start
+
+1. **Merge your work into the release branch** (`main` unless `release.yaml`
+   says otherwise) and check it out:
+   ```sh
+   git checkout main && git pull
+   ```
+2. **Commit everything.** frk refuses to release with uncommitted changes, so
+   the release always matches a commit. The one exception is a build-number
+   change left by `frk build`.
+3. **Update `CHANGELOG.md`** if the app needs it (`changelog: required`): add
+   ```markdown
+   ## [1.4.0] - 2026-12-01
+
+   ### Added
+   - ...
+   ```
+   Then commit it.
+4. **Pick the version.** It must be higher than the last release. `frk version`
+   shows the current state:
+   ```
+   pubspec.yaml:  1.3.2+26
+   last release:  v1.3.2
+   next build:    +27
+   ```
+
+### 5.2 Rehearse with a dry run
+
+```sh
+frk release v1.4.0 android --dry-run
+```
+
+This runs every check below **without changing anything**, including opening
+your signing key. Use it whenever you're unsure.
+
+### 5.3 Release
+
+Choose the targets in any of these ways:
+
+```sh
+frk release v1.4.0 android                       # one target
+frk release v1.4.0 android web                   # several
+frk release v1.4.0 android,web                   # same
+frk release v1.4.0 --all                         # every target in release.yaml
+frk release v1.4.0 --all --skip-unavailable      # every target this machine can build
+```
+
+Other options:
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Run the checks only; change nothing |
+| `--skip-checks` | Don't run `flutter analyze` and `flutter test` (when you've just run them) |
+| `--skip-unavailable` | With `--all`, leave out targets this machine can't build, and list them |
+| `--offline` | Don't fetch tags first (no network). frk warns, because a release made elsewhere would go unseen |
+
+### 5.4 What frk does, step by step
+
+Here is a real run, `frk release v1.0.0 android`, for Health Journal, with what
+each part means:
+
+```
+==> Checking the repository
+Branch main, commit 9c168302c046
+```
+- You must be on `branch:` from `release.yaml`.
+- No tracked file may have uncommitted changes, except a build-number-only
+  change to `pubspec.yaml`.
+- Untracked files give a warning, but they're not part of the release.
+
+```
+==> Checking the version
+Fetched tags from origin.
+Last release: (none yet)
+pubspec.yaml: 1.0.0+2  ->  1.0.0+3
+CHANGELOG.md has no [1.0.0] section (optional for this app).
+```
+- The version must look like `vX.Y.Z`.
+- The tag must not exist yet.
+- It must be higher than the highest existing tag (or, on a first release, at
+  least the pubspec version).
+- The build number becomes the current one plus 1.
+
+```
+==> Checking targets
+Releasing: android
+```
+- Every target must be in `release.yaml` and buildable on this machine.
+
+```
+==> Opening the Android signing key
+Key: CN=Health Journal Upload, O=RePass Cloud Pty Ltd, C=AU
+SHA-256: B4:7A:...:98:8E
+```
+- frk reads `~/.config/flutter-release/<app>/android-signing.env`. The file
+  must be private (mode 600) and the keystore must be outside the repository.
+- It opens the key with `keytool`. A wrong password or alias fails here, in
+  seconds, not after a 2-minute build.
+- If `upload_cert_sha256` is pinned, the key must match it. This catches using
+  another app's key by mistake.
+
+```
+==> flutter analyze
+==> flutter test
+```
+- Any failure stops the release before anything is committed.
+
+```
+==> Committing version 1.0.0+3
+```
+- `pubspec.yaml` is set to `1.0.0+3` and committed as `release v1.0.0`. The
+  build then runs from exactly this commit.
+
+```
+==> Building signed app bundle (.aab) for Google Play
+$ flutter build appbundle --release --flavor production
+✓ Built build/app/outputs/bundle/productionRelease/app-production-release.aab (70.9MB)
+```
+- The signing values go only to this Gradle process, as `FRK_RELEASE_SIGNING=1`
+  and `FRK_ANDROID_*`.
+- Any `ORG_GRADLE_PROJECT_*` switches in your shell are removed for the build,
+  so a test-only package can't sneak in.
+
+```
+==> Verifying the app bundle
+Signer: CN=Health Journal Upload, O=RePass Cloud Pty Ltd, C=AU
+Signer SHA-256 matches the signing key: B4:7A:...:98:8E
+Application ID: com.repasscloud.healthjournal
+```
+The build is rejected if it is:
+- signed with the debug key;
+- signed with any key other than the one opened above;
+- built for a different application ID (for example a flavor with an ID
+  suffix).
+
+```
+==> Writing checksums and the release record
+==> Released health-journal v1.0.0 (build 3)
+  dist/v1.0.0/health-journal-1.0.0+3.aab
+  dist/v1.0.0/SHA256SUMS
+  dist/v1.0.0/release-record.txt
+```
+- `SHA256SUMS` lets you or anyone check a file later:
+  ```sh
+  cd dist/v1.0.0 && shasum -a 256 -c SHA256SUMS
+  ```
+- `release-record.txt` holds:
+  - the app, version, tag and commit;
+  - the targets, the machine and the Flutter version;
+  - the time;
+  - every file's SHA-256 and signer.
+- frk then creates the annotated tag `v1.0.0`.
+
+If **anything** fails after the version commit (a build error, a wrong signer,
+a missing file):
+
+- frk undoes the commit with `git reset --keep HEAD~1`;
+- it deletes `dist/vX.Y.Z/`;
+- it creates no tag.
+
+You're back where you started. Fix the problem and run the same command again.
+
+```
+Nothing has been pushed. Next:
+  1. Push the release commit and tag:
+       git push origin main v1.0.0
+  2. Upload dist/v1.0.0/health-journal-1.0.0+3.aab in Google Play Console
+```
+
+### 5.5 Artifacts for each target
+
+| Target | Release output in `dist/vX.Y.Z/` |
+|---|---|
+| android (`aab`) | `<app>-X.Y.Z+N.aab`, which goes to Google Play |
+| android (`apk`) | `<app>-X.Y.Z+N.apk`, signed with the same key, for direct download |
+| web | `<app>-X.Y.Z+N-web.zip`, the contents of `build/web`; upload it to your web host |
+| linux | `<app>-X.Y.Z+N-linux-<arch>.tar.gz` (built on Linux) |
+| ios, macos, windows | Not set up yet (part 9) |
+
+---
+
+## Part 6 – Uploading to Google Play
+
+### 6.1 First time only: create the app
+
+1. Go to https://play.google.com/console and sign in to your developer
+   account. It needs to be verified, and costs a one-off US$25.
+2. **Create app**, then fill in:
+   - app name;
+   - default language;
+   - App or Game;
+   - Free or Paid. A free app can never become paid later.
+3. Accept the declarations and click **Create app**.
+4. Open **Test and release → Setup → App signing** (or wait for your first
+   upload, which asks). Choose:
+   - **Play-only apps** (e.g. Health Journal): "Let Google manage and protect
+     your app signing key" (the recommended choice). Your `upload.p12` becomes
+     the upload key.
+   - **Apps that are also sideloaded** (e.g. My Little CRM): **"Use a different
+     key"**, then follow Google's PEPK steps to upload your existing `.jks`.
+     The Play build and your GitHub APK are then signed alike.
+
+   **This choice can't be changed later.**
+5. Under **Test and release → Setup → App signing**, check the **upload key
+   certificate** SHA-256. It must equal the fingerprint `frk doctor` prints.
+   Google fills it in from your first upload.
+
+### 6.2 Personal accounts: the closed test
+
+Personal developer accounts created after 13 November 2023 must run a **closed
+test with at least 12 testers who stay opted in for 14 days in a row** before
+**Production** unlocks. Organisation accounts are exempt.
+
+1. Go to **Test and release → Testing → Closed testing → Create track** (or
+   use the default "Closed testing - Alpha").
+2. Under **Testers**, add an email list with 12+ Google accounts, or a Google
+   Group.
+3. Upload a release to it (6.3) and send testers the opt-in link.
+4. After 14 days, use **Dashboard → Apply for production** and answer the
+   questions about the test.
+
+Check your account's dashboard; Google shows exactly what it requires.
+
+### 6.3 Every release: upload the bundle
+
+1. Run `frk release vX.Y.Z android`. Your file is
+   `dist/vX.Y.Z/<app>-X.Y.Z+N.aab`.
+2. In Play Console, choose the app, then **Test and release → Testing →
+   Internal testing**.
+   - Internal testing goes to up to 100 testers you list, and is available
+     within minutes, with no review wait.
+   - The first time, open the **Testers** tab, create an email list with your
+     own Google account and save it. Copy the **opt-in link**.
+3. Click **Create new release**.
+4. Under **App bundles**, click **Upload** and choose the `.aab`. Google checks
+   it and shows the version, for example `3 (1.0.0)`. Then:
+   - "Version code 3 has already been used" means part 8.2;
+   - an "upload key" error means part 8.3.
+5. **Release name:** keep Google's suggestion, `<build> (<version>)`. Only you
+   see it.
+6. **Release notes:** at most 500 characters per language, between language
+   tags, for example:
+   ```
+   <en-US>
+   Fixed reminders after a phone restart. Faster timeline loading.
+   </en-US>
+   ```
+7. Click **Next**. Read any warnings: "no deobfuscation file" and similar are
+   fine to ignore for Flutter apps. Then **Save and publish**, and confirm.
+8. On your phone, open the opt-in link, accept, and install from Google Play.
+   This is the build Google re-signed: test it properly, because it's exactly
+   what users will get.
+
+### 6.4 Promote to production (or closed testing)
+
+1. Go to **Test and release → Testing → Internal testing**, find the release
+   and choose **Promote release → Production** (or Closed testing). Or create
+   a new release on **Test and release → Production** and **Add from library**
+   to pick the same bundle. You don't need to re-upload or rebuild.
+2. Check the release notes, then **Next**.
+3. **Countries/regions:** pick them the first time.
+4. **Staged rollout** (optional): start at 10–20% and raise it later from the
+   same page.
+5. **Save**, then **Send changes for review**, under **Publishing overview**.
+6. Google reviews it. A first review can take several days; updates are
+   usually hours to a day or two. You get an email, and the app goes live
+   automatically once it's approved. To choose the moment yourself, turn on
+   **Managed publishing** under Publishing overview first.
+
+### 6.5 First time only: what Google needs before review
+
+**Grow → Store presence → Main store listing:**
+- short description (80 characters) and full description (4,000);
+- app icon, 512×512 PNG;
+- feature graphic, 1024×500;
+- at least 2 phone screenshots.
+
+**Policy and programs → App content** (each must show "Completed"):
+- **Privacy policy** URL, a public page;
+- **App access:** explain how a reviewer gets in, e.g. "no login; choose Start
+  fresh";
+- **Ads:** whether the app shows ads;
+- **Content rating** questionnaire;
+- **Target audience**;
+- **Data safety:** what data is collected or shared. "None" is valid only if
+  it's true of the shipped build;
+- **Health apps / Financial features** declarations, if they apply;
+- **Government apps**, **News apps** and others: answer "No" if they don't
+  apply.
+
+**App category and contact details** (Store settings): category, email and
+website.
+
+Each app keeps its own drafts of these answers in its docs. For Health Journal,
+see `docs/android-play-submission.md` and `docs/google-play-assets/`.
+
+---
+
+## Part 7 – After the release
+
+1. **Push** the release commit and the tag. frk never pushes:
+   ```sh
+   git push origin main vX.Y.Z
+   ```
+   - Push the tag even if you're not uploading yet, so the version check on
+     every machine sees it.
+   - If you forget, the next `frk release` on another machine doesn't know
+     about this version. On this machine the local tag still counts.
+2. **Keep `dist/vX.Y.Z/`** until the release is live. It's git-ignored. If you
+   want an archive, copy it somewhere backed up.
+3. **Web:** upload the contents of `dist/vX.Y.Z/<app>-X.Y.Z+N-web.zip` to your
+   host. Each app's docs describe its host.
+4. **A GitHub release** (optional; only for sideloaded apps):
+   ```sh
+   gh release create vX.Y.Z dist/vX.Y.Z/<app>-X.Y.Z+N.apk dist/vX.Y.Z/SHA256SUMS \
+     --title "<App> X.Y.Z" --notes-file <(awk '/^## \[X.Y.Z\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)
+   ```
+   (Replace `X.Y.Z` with the real version.)
+
+---
+
+## Part 8 – Troubleshooting
+
+### 8.1 "keytool could not open alias ... (wrong password or alias?)"
+
+The password or alias in `android-signing.env` is wrong.
+
+1. List what's in the keystore:
+   ```sh
+   keytool -list -keystore ~/.android-keys/<app>/upload.p12
+   ```
+2. Type the password. The alias is the name before `, PrivateKeyEntry`.
+3. Correct the file. Watch for a trailing space: values are taken exactly as
+   written.
+
+### 8.2 Play says "Version code N has already been used"
+
+Play has seen this build number before, maybe from a quick build you uploaded
+by hand, or an upload made on another machine.
+
+1. In `pubspec.yaml`, set the build number above the highest one Play shows
+   (under App bundle explorer), for example `version: 1.4.0+40`.
+2. Commit it.
+3. Release again with a **new** version, e.g. `v1.4.1`. The tag `v1.4.0`
+   already exists, so frk won't reuse it.
+
+### 8.3 Play says the bundle is "signed with the wrong key"
+
+The upload key Play expects isn't the one you used.
+
+1. Compare the SHA-256 that `frk doctor` prints with **Test and release →
+   Setup → App signing → Upload key certificate**.
+2. If they differ, you're using another key; check `ANDROID_KEYSTORE`.
+3. If the upload key is lost, request an **upload key reset** on that same
+   page:
+   1. Run `frk keys init android` after moving the old
+      `android-signing.env` away.
+   2. Upload the new `upload-certificate.pem` as Google asks.
+   3. Google switches keys after a waiting period, usually a few days.
+
+### 8.4 "the bundle is signed with the DEBUG key"
+
+The Gradle snippet isn't installed, or the signing config isn't applied to the
+variant that's building, for example the wrong flavor. Redo part 3.2, then run
+`frk doctor`.
+
+### 8.5 "... can be read by other users (mode 644)"
+
+```sh
+frk doctor --fix
+```
+
+### 8.6 "commit or stash your changes first"
+
+The release must match a commit.
+
+1. Run `git status`.
+2. Commit or `git stash` what's listed.
+3. Run the release again.
+
+### 8.7 "vX.Y.Z is not higher than the last release"
+
+Run `git tag --list 'v*' --sort=-v:refname | head` to see recent releases.
+Choose a higher version.
+
+### 8.8 A release failed halfway
+
+frk has already undone the version commit and removed `dist/vX.Y.Z/`. Check
+with `git log -1`: it should not say `release vX.Y.Z`.
+
+If frk itself was killed (for example you pressed Ctrl+C during the build):
+
+1. Run:
+   ```sh
+   git log -1 --format=%s        # if it says "release vX.Y.Z" and there is no tag:
+   git tag --list vX.Y.Z         # (empty)
+   git reset --keep HEAD~1
+   rm -rf dist/vX.Y.Z
+   ```
+2. Run the release again.
+
+### 8.9 Android emulator or iOS simulator doesn't start
+
+- `flutter emulators` lists AVDs. Create one in Android Studio's Device
+  Manager.
+- `xcrun simctl list devices available` lists simulators. Add one in Xcode:
+  Window → Devices and Simulators.
+
+---
+
+## Part 9 – Not set up yet
+
+These are planned next. Until then, frk refuses a release for these targets
+and says so. Quick builds and device deploys still work.
+
+- **iOS:**
+  - App Store distribution signing (certificate and provisioning profile, or
+    automatic signing);
+  - `flutter build ipa`;
+  - uploading with Transporter or `xcrun altool`.
+- **macOS:**
+  - a Developer ID or App Store certificate;
+  - notarization;
+  - stapling.
+- **Windows:**
+  - code-signing certificate and MSIX/zip packaging;
+  - building on a Windows machine.
+- **Linux on another machine:** release from an existing tag. This needs a
+  `frk release --from-tag vX.Y.Z linux` mode, which checks out the tag and
+  adds that target's artifacts without changing the version.
+
+---
+
+## Cheat sheet
+
+```sh
+frk doctor [--fix]                       # check everything; fix permissions
+frk version                              # current version, last release, next build
+frk run                                  # list devices
+frk run "iPhone 17"                      # run with hot reload
+frk build android                        # quick build (+1 build number, not committed)
+frk build --deploy swoovr-pixel          # quick build + install + launch
+frk release v1.4.0 android --dry-run     # rehearse
+frk release v1.4.0 android web           # release: checks, commit, build, verify, tag
+frk release v1.4.0 --all --skip-unavailable
+git push origin main v1.4.0              # publish the commit and tag
+# then upload dist/v1.4.0/<app>-1.4.0+N.aab in Play Console (part 6.3)
+```

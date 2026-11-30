@@ -1,0 +1,21 @@
+name: flutter_release_kit
+description: Local build, device deploy and release tool for Flutter apps (command `frk`).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  args: ^2.7.0
+  crypto: ^3.0.7
+  path: ^1.9.1
+  pub_semver: ^2.2.0
+  yaml: ^3.1.3
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.31.0
+
+executables:
+  frk: frk
