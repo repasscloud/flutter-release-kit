@@ -34,6 +34,7 @@ frk --help
   - an example signing settings file.
 
 Status:
+
 - android, web and linux releases are supported;
 - ios, macos and windows support quick builds and deploys only, with release
   signing still to come (RELEASING.md part 9).
