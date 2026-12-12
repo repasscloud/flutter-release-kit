@@ -320,7 +320,7 @@ Written to `dist/vX.Y.Z/` by every release:
   "tag": "v1.4.0",
   "commit": "3f2c…",
   "createdAt": "2026-12-12T03:14:15.000Z",
-  "host": {"os": "macos"},
+  "host": {"os": "macOS"},
   "flutter": "Flutter 3.38.0 • channel stable • …",
   "targets": ["android", "web"],
   "artifacts": [
