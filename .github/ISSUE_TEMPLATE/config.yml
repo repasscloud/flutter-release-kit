@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/repasscloud/flutter-release-kit/security/advisories/new
+    about: Report privately. Please do not open a public issue.
+  - name: Release guide
+    url: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
+    about: Step-by-step setup, releasing and troubleshooting.

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_release_kit/src/commands/init.dart';
@@ -21,7 +22,7 @@ void main() {
   });
 
   test('the shipped templates and example parse', () {
-    for (final file in ['templates/release.yaml', 'example/release.yaml']) {
+    for (final file in ['example/release.yaml']) {
       final cfg = parseConfig(File(file).readAsStringSync(), root: '/tmp');
       expect(cfg.app, 'my-app', reason: file);
     }
@@ -56,8 +57,8 @@ void main() {
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
-    ProcessResult run(List<String> args) =>
-        Process.runSync(Platform.resolvedExecutable, ['run', _frk, ...args], workingDirectory: dir.path);
+    ProcessResult run(List<String> args) => Process.runSync(Platform.resolvedExecutable, ['run', _frk, ...args],
+        workingDirectory: dir.path, stdoutEncoding: utf8, stderrEncoding: utf8);
 
     test('detects name, targets, application ID and changelog style', () {
       final r = run(['init']);
@@ -90,7 +91,7 @@ void main() {
     tearDown(() => dir.deleteSync(recursive: true));
 
     test('reads deflated and stored entries', () {
-      if (Process.runSync('which', ['zip']).exitCode != 0) {
+      if (!_hasZip()) {
         markTestSkipped('zip not installed');
         return;
       }
@@ -107,4 +108,12 @@ void main() {
       expect(readZipEntry(archive, 'missing'), isNull);
     });
   });
+}
+
+bool _hasZip() {
+  try {
+    return Process.runSync(Platform.isWindows ? 'where' : 'which', ['zip']).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
 }

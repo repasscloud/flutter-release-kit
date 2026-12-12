@@ -1,0 +1,42 @@
+name: Bug report
+description: Something frk does is wrong, confusing or crashes.
+labels: ["type: bug", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please **never paste passwords, keystores or the contents of
+        `android-signing.env`**. frk never needs them to diagnose a problem.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran and what you expected instead.
+      placeholder: "frk release v1.2.0 android  →  ..."
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The relevant terminal output (redact anything private).
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`frk doctor` output"
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: frk version
+      description: "`frk --version`"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Host OS and Flutter version
+      placeholder: "macOS 26.1, Flutter 3.38.0"
+    validations:
+      required: true

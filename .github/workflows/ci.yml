@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Format, analyse and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart format --output=none --set-exit-if-changed lib bin test tool
+      - run: dart analyze --fatal-infos
+      - name: Package validation
+        run: dart pub publish --dry-run
+
+  test:
+    name: Test (${{ matrix.os }}, Dart ${{ matrix.sdk }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        sdk: [stable]
+        include:
+          # The lowest SDK pubspec.yaml allows.
+          - os: ubuntu-latest
+            sdk: 3.6.0
+            minimum: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: ${{ matrix.sdk }}
+      - run: git config --global user.email ci@example.invalid && git config --global user.name CI
+      - if: matrix.os == 'ubuntu-latest' && !matrix.minimum
+        name: Install shells for the completion tests
+        run: sudo apt-get update -q && sudo apt-get install -y -q fish zsh
+      - run: dart pub get
+      - run: dart test
+      - name: Install and run the executable
+        run: |
+          dart pub global activate --source path .
+          dart pub global run flutter_release_kit:frk --version
+          dart pub global run flutter_release_kit:frk --help
+      - if: matrix.minimum
+        name: Lowest allowed runtime dependencies
+        # Dev dependencies' oldest versions don't build on new SDKs, so only the
+        # package itself is checked against the lowest versions it allows.
+        run: |
+          dart pub downgrade
+          dart analyze --no-fatal-warnings lib bin
+          dart run bin/frk.dart --help
