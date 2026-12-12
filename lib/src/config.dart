@@ -104,6 +104,32 @@ class AppConfig {
 
 const configFileName = 'release.yaml';
 
+/// Settings allowed at the top of release.yaml (also listed in
+/// schema/release.schema.json; a test keeps the two in step).
+const topLevelKeys = {
+  'app',
+  'branch',
+  'changelog',
+  'checks',
+  'targets',
+  'android',
+  'ios',
+  'macos',
+  'windows',
+  'linux',
+  'web',
+  'dev'
+};
+
+/// Settings allowed in every target section (`web:`, `ios:`, ...).
+const targetKeys = {'flavor', 'entrypoint', 'build_args', 'pre'};
+
+/// Extra settings allowed in the `android:` section.
+const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256'};
+
+/// Settings allowed in each `dev.<target>:` section (`guard_component`: Android only).
+const devKeys = {'flavor', 'entrypoint', 'args', 'guard_component'};
+
 /// Finds release.yaml in [start] or a parent folder and loads it.
 AppConfig loadConfig([String? start]) {
   var dir = Directory(start ?? Directory.current.path).absolute;
@@ -127,20 +153,7 @@ AppConfig parseConfig(String text, {required String root}) {
     throw FrkException('$configFileName is not valid YAML: ${e.message}');
   }
   final top = _map(doc, configFileName);
-  _onlyKeys(top, configFileName, {
-    'app',
-    'branch',
-    'changelog',
-    'checks',
-    'targets',
-    'android',
-    'ios',
-    'macos',
-    'windows',
-    'linux',
-    'web',
-    'dev',
-  });
+  _onlyKeys(top, configFileName, topLevelKeys);
 
   final app = _string(top, 'app', configFileName, required: true)!;
   if (!RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(app)) {
@@ -171,10 +184,7 @@ AppConfig parseConfig(String text, {required String root}) {
     }
     final where = '$configFileName ${t.name}';
     final section = _map(top[t.name], where);
-    final allowed = {'flavor', 'entrypoint', 'build_args', 'pre'};
-    if (t == Target.android) {
-      allowed.addAll({'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256'});
-    }
+    final allowed = {...targetKeys, if (t == Target.android) ...androidKeys};
     _onlyKeys(section, where, allowed);
     final options = BuildOptions(
       flavor: _string(section, 'flavor', where),
@@ -211,12 +221,7 @@ AppConfig parseConfig(String text, {required String root}) {
       final t = parseTarget('${entry.key}');
       final where = '$configFileName dev.${t.name}';
       final section = _map(entry.value, where);
-      _onlyKeys(section, where, {
-        'flavor',
-        'entrypoint',
-        'args',
-        if (t == Target.android) 'guard_component',
-      });
+      _onlyKeys(section, where, {...devKeys}..removeWhere((k) => k == 'guard_component' && t != Target.android));
       dev[t] = DevOptions(
         flavor: _string(section, 'flavor', where),
         entrypoint: _string(section, 'entrypoint', where),

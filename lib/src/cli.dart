@@ -1,0 +1,457 @@
+import 'dart:io';
+
+import 'package:args/args.dart';
+import 'package:args/command_runner.dart';
+
+import 'commands/build.dart';
+import 'commands/completion.dart';
+import 'commands/doctor.dart';
+import 'commands/init.dart';
+import 'commands/install.dart';
+import 'commands/keys.dart';
+import 'commands/release.dart';
+import 'commands/verify.dart';
+import 'config.dart';
+import 'devices.dart';
+import 'git.dart';
+import 'links.dart';
+import 'output.dart';
+import 'shell.dart';
+import 'targets.dart';
+import 'version.dart';
+
+/// Exit code for a command line frk could not understand.
+const exitUsage = 2;
+
+/// Exit code for an unexpected internal error (a bug in frk).
+const exitInternal = 70;
+
+const _targetsHelp = 'Targets: android ios macos windows linux web (several: `android web` or `android,web`).';
+
+/// Runs frk with [argv] and returns the process exit code. Errors are printed
+/// here; nothing is thrown.
+Future<int> runFrk(List<String> argv) async {
+  // Everything after `--` is passed to flutter unchanged (frk run only).
+  final dashDash = argv.indexOf('--');
+  final args = dashDash < 0 ? argv : argv.sublist(0, dashDash);
+  final passthrough = dashDash < 0 ? const <String>[] : argv.sublist(dashDash + 1);
+  final runner = FrkRunner(passthrough);
+  try {
+    return await runner.run(args) ?? 0;
+  } on UsageException catch (e) {
+    error('${e.message}\n\n${e.usage}');
+    return exitUsage;
+  } on FrkException catch (e) {
+    stderr.writeln();
+    error(e.message);
+    return e.exitCode;
+  } catch (e, stack) {
+    error('unexpected failure: $e\n$stack\n'
+        'This is a bug in frk. Please report it at https://github.com/repasscloud/flutter-release-kit/issues');
+    return exitInternal;
+  }
+}
+
+/// The `frk` command tree. Exposed for shell completion and tests.
+class FrkRunner extends CommandRunner<int> {
+  FrkRunner([this.passthrough = const []])
+      : super('frk', 'frk – build, deploy and release Flutter apps, the same way in every app.') {
+    argParser
+      ..addFlag('version', negatable: false, help: 'Print the frk version.')
+      ..addOption('directory',
+          abbr: 'C', valueHelp: 'path', help: 'Run as if frk was started in <path> (the app repository).')
+      ..addFlag('color',
+          defaultsTo: true, help: 'Colour the output when the terminal supports it (NO_COLOR also turns it off).');
+    for (final c in [
+      InitCommand(),
+      DoctorCommand(),
+      VersionCommand(),
+      KeysCommand(),
+      DevicesCommand(),
+      RunCommand(),
+      BuildCommand(),
+      ReleaseCommand(),
+      InstallCommand(),
+      VerifyCommand(),
+      ChangelogCommand(),
+      CompletionCommand(),
+    ]) {
+      addCommand(c);
+    }
+  }
+
+  /// Arguments after `--`.
+  final List<String> passthrough;
+
+  @override
+  String get usageFooter => '\n$_targetsHelp\n'
+      'Run anywhere inside an app repository that has a release.yaml.\n'
+      'Exit codes: 0 success, 1 failure, 2 bad command line, 127 missing tool, 130 interrupted.\n'
+      'Full guide: $guideUrl';
+
+  @override
+  Future<int?> runCommand(ArgResults topLevelResults) async {
+    Output.noColor = !topLevelResults.flag('color');
+    if (topLevelResults.flag('version')) {
+      info('frk $packageVersion');
+      return 0;
+    }
+    final dir = topLevelResults.option('directory');
+    if (dir != null) {
+      if (!Directory(dir).existsSync()) throw FrkException('-C: $dir is not a folder.');
+      Directory.current = dir;
+    }
+    final command = topLevelResults.command;
+    if (passthrough.isNotEmpty && command?.name != 'run') {
+      throw UsageException('only `frk run` passes arguments after `--` to flutter.', usage);
+    }
+    return super.runCommand(topLevelResults);
+  }
+}
+
+/// Shared helpers for frk's commands.
+abstract class FrkCommand extends Command<int> {
+  ArgResults get args => argResults!;
+  List<String> get rest => args.rest;
+
+  void noPositional() {
+    if (rest.isNotEmpty) usageException('unexpected: ${rest.join(' ')}');
+  }
+
+  /// `--no-tree-shake-icons`, when given, as extra flutter build arguments.
+  List<String> get treeShakeArgs => args.flag('tree-shake-icons') ? const [] : const ['--no-tree-shake-icons'];
+
+  void addTreeShakeFlag() => argParser.addFlag('tree-shake-icons',
+      defaultsTo: true,
+      help: 'Shrink icon fonts to the glyphs the app uses (Flutter default). --no-tree-shake-icons keeps them whole, '
+          'for apps that build IconData at run time.');
+}
+
+class InitCommand extends FrkCommand {
+  InitCommand() {
+    argParser
+      ..addFlag('gradle', negatable: false, help: 'Print the Gradle signing snippet instead of creating release.yaml.')
+      ..addFlag('groovy',
+          defaultsTo: null,
+          help: 'With --gradle: print the Groovy (build.gradle) or, with --no-groovy, the Kotlin '
+              '(build.gradle.kts) snippet. Default: whichever the app uses.')
+      ..addFlag('dry-run', negatable: false, help: 'Print the release.yaml that would be written; change nothing.');
+  }
+  @override
+  final name = 'init';
+  @override
+  final description = 'Create release.yaml for this app (and add /dist/ to .gitignore).';
+  @override
+  final category = 'Set up';
+
+  @override
+  Future<int> run() async {
+    noPositional();
+    init(
+        gradleOnly: args.flag('gradle'),
+        groovy: args.wasParsed('groovy') ? args.flag('groovy') : null,
+        dryRun: args.flag('dry-run'));
+    return 0;
+  }
+}
+
+class DoctorCommand extends FrkCommand {
+  DoctorCommand() {
+    argParser
+      ..addFlag('fix', negatable: false, help: 'Make secret folders 700 and files 600.')
+      ..addFlag('json', negatable: false, help: 'Print the checks as JSON.');
+  }
+  @override
+  final name = 'doctor';
+  @override
+  final description = 'Check tools, release.yaml, the signing key and file permissions.';
+  @override
+  final category = 'Set up';
+
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return doctor(fix: args.flag('fix'), json: args.flag('json'));
+  }
+}
+
+class VersionCommand extends FrkCommand {
+  VersionCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'version';
+  @override
+  final description = 'Show the current version, the last release and the next build number.';
+  @override
+  final category = 'Set up';
+
+  @override
+  Future<int> run() async {
+    noPositional();
+    final cfg = loadConfig();
+    final v = readPubspecVersion(File(cfg.pubspecPath).readAsStringSync());
+    final git = Git(cfg.root);
+    final last = git.isRepo ? highestReleaseTag(git.tags()) : null;
+    if (args.flag('json')) {
+      printJson({
+        'schemaVersion': 1,
+        'app': cfg.app,
+        'version': '${v.name}',
+        'build': v.build,
+        'lastRelease': last == null ? null : 'v$last',
+        'nextBuild': v.build + 1,
+        'next': last == null
+            ? null
+            : {'patch': 'v${last.nextPatch}', 'minor': 'v${last.nextMinor}', 'major': 'v${last.nextMajor}'},
+      });
+      return 0;
+    }
+    info('pubspec.yaml:  $v');
+    info('last release:  ${last == null ? '(none yet)' : 'v$last'}  (local tags; `frk release` fetches first)');
+    info('next build:    +${v.build + 1}');
+    if (last != null) {
+      info('next version:  v${last.nextPatch} (patch), v${last.nextMinor} (minor), v${last.nextMajor} (major)');
+    }
+    return 0;
+  }
+}
+
+class KeysCommand extends FrkCommand {
+  KeysCommand() {
+    addSubcommand(KeysInitCommand());
+  }
+  @override
+  final name = 'keys';
+  @override
+  final description = 'Manage this app\'s signing keys.';
+  @override
+  final category = 'Set up';
+}
+
+class KeysInitCommand extends FrkCommand {
+  KeysInitCommand() {
+    argParser.addOption('dname',
+        valueHelp: 'CN=...', help: 'Certificate details, e.g. "CN=Example Pty Ltd, C=AU" (asked for if omitted).');
+  }
+  @override
+  final name = 'init';
+  @override
+  final description = 'Create a new upload key for this app and its private settings file (never overwrites a key).';
+  @override
+  String get invocation => 'frk keys init android [--dname "..."]';
+
+  @override
+  Future<int> run() async {
+    if (rest.length != 1 || rest.single != 'android') usageException('use: frk keys init android');
+    await keysInitAndroid(loadConfig(), dname: args.option('dname'));
+    return 0;
+  }
+}
+
+class DevicesCommand extends FrkCommand {
+  DevicesCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'devices';
+  @override
+  final description = 'List phones, emulators and simulators you can run on.';
+  @override
+  final category = 'Develop';
+
+  @override
+  Future<int> run() async {
+    noPositional();
+    if (args.flag('json')) {
+      printJson(targetsJson());
+    } else {
+      printTargets();
+    }
+    return 0;
+  }
+}
+
+class RunCommand extends FrkCommand {
+  RunCommand() {
+    argParser
+      ..addFlag('release', negatable: false, help: 'Run a release-mode build (not on iOS simulators).')
+      ..addFlag('profile', negatable: false, help: 'Run a profile-mode build.')
+      ..addFlag('prod', negatable: false, help: 'Use the release flavour, entrypoint and arguments instead of dev:.');
+  }
+  @override
+  final name = 'run';
+  @override
+  final description = 'Run with hot reload, booting the emulator or simulator if needed (no device: list them).';
+  @override
+  final category = 'Develop';
+  @override
+  String get invocation => 'frk run [device] [--release|--profile] [--prod] [-- flutter run arguments]';
+
+  @override
+  Future<int> run() async {
+    final cfg = loadConfig();
+    if (rest.isEmpty) {
+      printTargets();
+      return 0;
+    }
+    if (rest.length > 1) usageException('quote device names with spaces: frk run "iPhone 17"');
+    final device = await resolveDevice(rest.single);
+    final mode = args.flag('release')
+        ? 'release'
+        : args.flag('profile')
+            ? 'profile'
+            : 'debug';
+    info('Running on ${device.name} (${device.platform?.name}, $mode)');
+    await runOnDevice(cfg, device,
+        mode: mode, prod: args.flag('prod'), resident: true, extra: (runner as FrkRunner).passthrough);
+    return 0;
+  }
+}
+
+class BuildCommand extends FrkCommand {
+  BuildCommand() {
+    argParser
+      ..addOption('deploy', valueHelp: 'device', help: 'Build, install and launch on this device instead.')
+      ..addFlag('debug', negatable: false, help: 'Debug mode (default: release mode, debug-signed).')
+      ..addFlag('prod', negatable: false, help: 'Use the release flavour, entrypoint and arguments instead of dev:.')
+      ..addFlag('bump', defaultsTo: true, help: 'Raise the build number in pubspec.yaml first (not committed).');
+    addTreeShakeFlag();
+  }
+  @override
+  final name = 'build';
+  @override
+  final description = 'Quick debug-signed build for testing; raises the build number (not committed).';
+  @override
+  final category = 'Develop';
+  @override
+  String get invocation => 'frk build <targets|all> [options]\n       frk build --deploy <device> [options]';
+
+  @override
+  Future<int> run() async {
+    await build(loadConfig(),
+        targetNames: rest,
+        debug: args.flag('debug'),
+        prod: args.flag('prod'),
+        deploy: args.option('deploy'),
+        bump: args.flag('bump'),
+        extraArgs: treeShakeArgs);
+    return 0;
+  }
+}
+
+class ReleaseCommand extends FrkCommand {
+  ReleaseCommand() {
+    argParser
+      ..addFlag('all', negatable: false, help: 'Release every target in release.yaml.')
+      ..addFlag('dry-run', negatable: false, help: 'Run every check and change nothing.')
+      ..addFlag('skip-checks', negatable: false, help: 'Skip flutter analyze and flutter test.')
+      ..addFlag('skip-unavailable', negatable: false, help: 'With --all, leave out targets this machine cannot build.')
+      ..addFlag('offline', negatable: false, help: 'Do not fetch tags from origin first.')
+      ..addFlag('abort', negatable: false, help: 'Undo the version commit of an interrupted release.');
+    addTreeShakeFlag();
+  }
+  @override
+  final name = 'release';
+  @override
+  final description = 'Signed release: checks, version commit, build, verify, dist/, tag. Never pushes.';
+  @override
+  final category = 'Release';
+  @override
+  String get invocation => 'frk release <vX.Y.Z|patch|minor|major> <targets|--all> [options]\n'
+      '       frk release --abort';
+
+  @override
+  Future<int> run() async {
+    if (args.flag('abort')) {
+      noPositional();
+      abortRelease(loadConfig());
+      return 0;
+    }
+    if (rest.isEmpty) usageException('give the version first: frk release v1.2.0 android (or patch, minor, major)');
+    await release(loadConfig(),
+        versionArg: rest.first,
+        targetNames: rest.sublist(1),
+        all: args.flag('all'),
+        dryRun: args.flag('dry-run'),
+        skipChecks: args.flag('skip-checks'),
+        skipUnavailable: args.flag('skip-unavailable'),
+        offline: args.flag('offline'),
+        extraArgs: treeShakeArgs);
+    return 0;
+  }
+}
+
+class InstallCommand extends FrkCommand {
+  InstallCommand() {
+    argParser
+      ..addFlag('launch', negatable: false, help: 'Start the app after installing it.')
+      ..addFlag('apk', negatable: false, help: 'Install the release .apk instead of the .aab when both exist.')
+      ..addFlag('force', negatable: false, help: 'Allow installing an older build than the one on the device.');
+  }
+  @override
+  final name = 'install';
+  @override
+  final description = 'Install a released Android build from dist/ on a device, keeping the app\'s data.';
+  @override
+  final category = 'Release';
+  @override
+  String get invocation => 'frk install <vX.Y.Z[+N]|file.aab|file.apk> <device> [options]';
+
+  @override
+  Future<int> run() async {
+    if (rest.length != 2) usageException('use: frk install vX.Y.Z <device>  (quote names with spaces)');
+    await install(loadConfig(),
+        what: rest[0],
+        deviceQuery: rest[1],
+        force: args.flag('force'),
+        launch: args.flag('launch'),
+        preferApk: args.flag('apk'));
+    return 0;
+  }
+}
+
+class VerifyCommand extends FrkCommand {
+  @override
+  final name = 'verify';
+  @override
+  final description = 'Check a release in dist/: checksums, manifest, Android signer and application ID.';
+  @override
+  final category = 'Release';
+  @override
+  String get invocation => 'frk verify [vX.Y.Z]   (default: the last release tag)';
+
+  @override
+  Future<int> run() async {
+    if (rest.length > 1) usageException('use: frk verify [vX.Y.Z]');
+    return verify(loadConfig(), versionArg: rest.firstOrNull);
+  }
+}
+
+class ChangelogCommand extends FrkCommand {
+  @override
+  final name = 'changelog';
+  @override
+  final description = 'Print the CHANGELOG.md section for a version (default: the pubspec version), '
+      'e.g. for store release notes.';
+  @override
+  final category = 'Release';
+  @override
+  String get invocation => 'frk changelog [vX.Y.Z]';
+
+  @override
+  Future<int> run() async {
+    if (rest.length > 1) usageException('use: frk changelog [vX.Y.Z]');
+    final cfg = loadConfig();
+    final version = rest.isEmpty
+        ? '${readPubspecVersion(File(cfg.pubspecPath).readAsStringSync()).name}'
+        : '${parseReleaseTag(rest.single.startsWith('v') ? rest.single : 'v${rest.single}')}';
+    final file = File('${cfg.root}${Platform.pathSeparator}CHANGELOG.md');
+    if (!file.existsSync()) throw FrkException('${file.path} does not exist.');
+    final section = changelogSection(file.readAsStringSync(), version);
+    if (section == null) throw FrkException('CHANGELOG.md has no "## [$version]" section.');
+    stdout.writeln(section);
+    return 0;
+  }
+}

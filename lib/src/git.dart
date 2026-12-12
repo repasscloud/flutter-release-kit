@@ -21,8 +21,22 @@ class Git {
           .map((l) => l.substring(3).trim())
           .toList();
 
-  bool get hasUntrackedFiles =>
-      _git(['status', '--porcelain'], what: 'git status failed').split('\n').any((l) => l.startsWith('??'));
+  /// Untracked files that are not ignored, relative to [root].
+  List<String> untrackedFiles() => _git(['ls-files', '--others', '--exclude-standard'], what: 'git ls-files failed')
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+
+  /// The subject line of the HEAD commit.
+  String get headSubject => _git(['log', '-1', '--format=%s'], what: 'could not read the last commit').trim();
+
+  /// Tags that point at HEAD.
+  List<String> tagsAtHead() => _git(['tag', '--points-at', 'HEAD'], what: 'could not list tags')
+      .split('\n')
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .toList();
 
   /// True when the only uncommitted change in [file] is its `version:` line
   /// (what `frk build` leaves behind).

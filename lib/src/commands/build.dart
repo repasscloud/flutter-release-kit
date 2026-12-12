@@ -25,12 +25,17 @@ Future<void> build(
   required bool prod,
   required String? deploy,
   required bool bump,
+  List<String> extraArgs = const [],
 }) async {
   final mode = debug ? 'debug' : 'release';
 
   if (deploy != null) {
     if (targetNames.isNotEmpty) {
       throw FrkException('with --deploy the target comes from the device; drop "${targetNames.join(' ')}".');
+    }
+    if (extraArgs.isNotEmpty) {
+      throw FrkException('--deploy runs `flutter run`, which does not accept ${extraArgs.join(' ')}. '
+          'Build without --deploy, or set it in release.yaml for builds only.');
     }
     final device = await resolveDevice(deploy);
     if (bump) bumpBuildNumber(cfg);
@@ -55,7 +60,7 @@ Future<void> build(
   if (bump) bumpBuildNumber(cfg);
   for (final t in targets) {
     step('Quick ${t.name} build ($mode, debug signing)');
-    await quickBuild(cfg, t, mode: mode, prod: prod);
+    await quickBuild(cfg, t, mode: mode, prod: prod, extraArgs: extraArgs);
   }
   info('\nDone. Quick builds are for testing only; use `frk release vX.Y.Z ...` for store builds.');
 }

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/schema/release.schema.json
 # release.yaml – read by `frk` (flutter-release-kit). Commit this file; it holds no secrets.
 # Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md
 

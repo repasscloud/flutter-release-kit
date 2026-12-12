@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'android_tools.dart';
 import 'config.dart';
 import 'devices.dart';
+import 'flutter_sdk.dart';
 import 'secrets.dart';
 import 'shell.dart';
 
@@ -25,14 +26,29 @@ Future<void> runPre(AppConfig cfg, Target t) async {
   await exec(command.first, command.sublist(1), workingDirectory: cfg.root);
 }
 
+/// [base] followed by each of [extra] that [base] doesn't already contain, so
+/// a flag given both in release.yaml and on the command line is passed once.
+List<String> withExtraArgs(List<String> base, List<String> extra) => [
+      ...base,
+      for (final a in extra)
+        if (!base.contains(a)) a,
+    ];
+
 /// Quick build: debug key, no checks. [mode] is `release` or `debug`.
-Future<void> quickBuild(AppConfig cfg, Target t, {required String mode, required bool prod}) async {
+Future<void> quickBuild(
+  AppConfig cfg,
+  Target t, {
+  required String mode,
+  required bool prod,
+  List<String> extraArgs = const [],
+}) async {
   await runPre(cfg, t);
   final options = prod ? cfg.releaseOptions(t) : cfg.devOptions(t);
-  final args = ['build', _buildSubcommand[t]!, '--$mode', ...options.flutterArgs];
+  final args = ['build', _buildSubcommand[t]!, '--$mode', ...withExtraArgs(options.flutterArgs, extraArgs)];
   if (t == Target.ios) args.add('--no-codesign'); // signing happens on deploy (Xcode team)
   // Never pick up release signing for a quick build, even if exported in the shell.
-  await exec('flutter', args, workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
+  await exec(flutterExecutable(cfg.root), args,
+      workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
 }
 
 /// Builds, installs and starts the app on [device]. With [resident] it stays
@@ -60,7 +76,7 @@ Future<void> runOnDevice(
   final options = prod ? cfg.releaseOptions(platform) : cfg.devOptions(platform);
   if (platform == Target.android) _checkAndroidGuard(cfg, device, options, prod: prod);
   await exec(
-    'flutter',
+    flutterExecutable(cfg.root),
     ['run', '-d', device.id, '--$runMode', ...options.flutterArgs, if (!resident) '--no-resident', ...extra],
     workingDirectory: cfg.root,
     environment: childEnvironment(strip: ['FRK_']),
@@ -84,12 +100,21 @@ void _checkAndroidGuard(AppConfig cfg, Device device, BuildOptions options, {req
   }
 }
 
+/// A file written to `dist/vX.Y.Z/`.
 class Artifact {
-  Artifact(this.path, {this.signer});
+  Artifact(this.path, {required this.target, this.signer, this.applicationId});
   final String path;
+  final Target target;
+
+  /// The verified signer (Android only).
   final Certificate? signer;
+
+  /// The verified application ID (Android only; null when it couldn't be checked).
+  final String? applicationId;
+
   String get name => p.basename(path);
-  String get sha256 => sha256Of(path);
+  late final String sha256 = sha256Of(path);
+  int get size => File(path).lengthSync();
 }
 
 String sha256Of(String path) => sha256.convert(File(path).readAsBytesSync()).toString();
@@ -102,19 +127,22 @@ Future<List<Artifact>> releaseBuild(
   required String dist,
   AndroidSigning? signing,
   Certificate? signingCert,
+  List<String> extraArgs = const [],
 }) async {
   await runPre(cfg, t);
+  final flutter = flutterExecutable(cfg.root);
+  final args = withExtraArgs(cfg.releaseOptions(t).flutterArgs, extraArgs);
   switch (t) {
     case Target.android:
-      return _releaseAndroid(cfg, baseName, dist, signing!, signingCert!);
+      return _releaseAndroid(cfg, baseName, dist, signing!, signingCert!, args);
     case Target.web:
-      await exec('flutter', ['build', 'web', '--release', ...cfg.releaseOptions(t).flutterArgs],
+      await exec(flutter, ['build', 'web', '--release', ...args],
           workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
       final zip = p.join(dist, '$baseName-web.zip');
       await _zipFolder(p.join(cfg.root, 'build', 'web'), zip);
-      return [Artifact(zip)];
+      return [Artifact(zip, target: t)];
     case Target.linux:
-      await exec('flutter', ['build', 'linux', '--release', ...cfg.releaseOptions(t).flutterArgs],
+      await exec(flutter, ['build', 'linux', '--release', ...args],
           workingDirectory: cfg.root, environment: childEnvironment(strip: ['FRK_']));
       final archDirs = Directory(p.join(cfg.root, 'build', 'linux')).listSync().whereType<Directory>();
       final out = <Artifact>[];
@@ -123,7 +151,7 @@ Future<List<Artifact>> releaseBuild(
         if (!Directory(bundle).existsSync()) continue;
         final tarball = p.join(dist, '$baseName-linux-${p.basename(arch.path)}.tar.gz');
         await exec('tar', ['-czf', tarball, '-C', p.dirname(bundle), 'bundle']);
-        out.add(Artifact(tarball));
+        out.add(Artifact(tarball, target: t));
       }
       if (out.isEmpty) throw FrkException('flutter build linux finished but no bundle was found');
       return out;
@@ -135,9 +163,10 @@ Future<List<Artifact>> releaseBuild(
 }
 
 Future<List<Artifact>> _releaseAndroid(
-    AppConfig cfg, String baseName, String dist, AndroidSigning signing, Certificate key) async {
+    AppConfig cfg, String baseName, String dist, AndroidSigning signing, Certificate key, List<String> args) async {
   final android = cfg.android!;
   final options = android.release;
+  final flutter = flutterExecutable(cfg.root);
   // Keep stray Gradle switches (e.g. device-test packages) out of release builds.
   final env = childEnvironment(strip: ['ORG_GRADLE_PROJECT_', 'FRK_'], extra: signing.gradleEnvironment);
   final flavor = options.flavor;
@@ -155,8 +184,7 @@ Future<List<Artifact>> _releaseAndroid(
 
   if (android.releaseArtifacts.contains('aab')) {
     step('Building signed app bundle (.aab) for Google Play');
-    await exec('flutter', ['build', 'appbundle', '--release', ...options.flutterArgs],
-        workingDirectory: cfg.root, environment: env);
+    await exec(flutter, ['build', 'appbundle', '--release', ...args], workingDirectory: cfg.root, environment: env);
     final built = flavor == null
         ? p.join(cfg.root, 'build/app/outputs/bundle/release/app-release.aab')
         : p.join(cfg.root, 'build/app/outputs/bundle/${flavor}Release/app-$flavor-release.aab');
@@ -170,13 +198,13 @@ Future<List<Artifact>> _releaseAndroid(
     info('Application ID: ${android.applicationId}');
     final target = p.join(dist, '$baseName.aab');
     File(built).copySync(target);
-    out.add(Artifact(target, signer: signer));
+    out.add(Artifact(target, target: Target.android, signer: signer, applicationId: android.applicationId));
   }
 
   if (android.releaseArtifacts.contains('apk')) {
     step('Building signed APK (for sideloading)');
-    await exec('flutter', ['build', 'apk', '--release', ...options.flutterArgs],
-        workingDirectory: cfg.root, environment: env);
+    throwIfInterrupted();
+    await exec(flutter, ['build', 'apk', '--release', ...args], workingDirectory: cfg.root, environment: env);
     final built = flavor == null
         ? p.join(cfg.root, 'build/app/outputs/flutter-apk/app-release.apk')
         : p.join(cfg.root, 'build/app/outputs/flutter-apk/app-$flavor-release.apk');
@@ -194,7 +222,7 @@ Future<List<Artifact>> _releaseAndroid(
     }
     final target = p.join(dist, '$baseName.apk');
     File(built).copySync(target);
-    out.add(Artifact(target, signer: signer));
+    out.add(Artifact(target, target: Target.android, signer: signer, applicationId: id));
   }
   return out;
 }

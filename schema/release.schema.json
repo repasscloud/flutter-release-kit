@@ -1,0 +1,422 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/schema/release.schema.json",
+  "title": "frk release.yaml",
+  "description": "Release settings read by frk (flutter_release_kit). Holds no secrets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "targets"
+  ],
+  "properties": {
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Short lower-case name used for artefact names and the secrets folder."
+    },
+    "branch": {
+      "type": "string",
+      "default": "main",
+      "description": "Releases are only made from this branch."
+    },
+    "changelog": {
+      "enum": [
+        "required",
+        "optional"
+      ],
+      "default": "optional",
+      "description": "required: CHANGELOG.md must have a \"## [X.Y.Z]\" section for the release."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "analyze",
+          "test"
+        ]
+      },
+      "uniqueItems": true,
+      "default": [
+        "analyze",
+        "test"
+      ],
+      "description": "Run before every release build ([] for none)."
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "android",
+          "ios",
+          "macos",
+          "windows",
+          "linux",
+          "web"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Every target this app ships."
+    },
+    "android": {
+      "type": "object",
+      "description": "Android release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        },
+        "application_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
+          "description": "Android application ID; release artefacts are checked against it."
+        },
+        "release_artifacts": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "aab",
+              "apk"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "aab (Google Play) and/or apk (sideloading). Default: [aab]."
+        },
+        "secrets": {
+          "type": "string",
+          "description": "Folder under ~/.config/flutter-release/ holding android-signing.env. Default: the app name."
+        },
+        "upload_cert_sha256": {
+          "type": "string",
+          "pattern": "^([0-9A-Fa-f]{2}:?){32}$",
+          "description": "SHA-256 fingerprint of the upload certificate (public). `frk doctor` prints it."
+        }
+      }
+    },
+    "ios": {
+      "type": "object",
+      "description": "ios release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        }
+      }
+    },
+    "macos": {
+      "type": "object",
+      "description": "macos release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        }
+      }
+    },
+    "windows": {
+      "type": "object",
+      "description": "windows release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        }
+      }
+    },
+    "linux": {
+      "type": "object",
+      "description": "linux release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "description": "web release settings.",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Flutter --flavor for release builds."
+        },
+        "entrypoint": {
+          "type": "string",
+          "description": "Entry point (-t), e.g. lib/main_prod.dart."
+        },
+        "build_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Extra `flutter build` arguments, e.g. [--wasm] or [--no-tree-shake-icons]."
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Command (program and arguments, no shell) run before building or running this target."
+        }
+      }
+    },
+    "dev": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings for quick builds, deploys and `frk run` (default: the release settings).",
+      "properties": {
+        "android": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            },
+            "guard_component": {
+              "type": "string",
+              "description": "An activity (e.g. .DevEntry) that an installed app must have before a dev build may replace it."
+            }
+          }
+        },
+        "ios": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            }
+          }
+        },
+        "macos": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            }
+          }
+        },
+        "windows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            }
+          }
+        },
+        "linux": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flavor": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Extra arguments for quick builds and `frk run`."
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "targets": {
+            "contains": {
+              "const": "android"
+            }
+          }
+        },
+        "required": [
+          "targets"
+        ]
+      },
+      "then": {
+        "required": [
+          "android"
+        ],
+        "properties": {
+          "android": {
+            "required": [
+              "application_id"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
