@@ -102,9 +102,9 @@ Future<void> exec(
   bool echo = true,
 }) async {
   if (echo) info('\$ ${[executable, ...args].map(_quote).join(' ')}');
-  final spec = launchSpec(executable, args);
   final Process process;
   try {
+    final spec = launchSpec(executable, args);
     process = await Process.start(
       spec.executable,
       args,
