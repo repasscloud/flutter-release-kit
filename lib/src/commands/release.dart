@@ -72,14 +72,15 @@ Future<void> release(
   // Check the form now, before any slow step.
   final explicit = bump == null ? parseReleaseTag(versionArg) : null;
 
-  final interrupted = interruptedRelease(git);
-  if (interrupted != null) {
-    throw FrkException('the last commit, "release $interrupted", has no tag: an earlier release was interrupted '
-        'before it finished.\nUndo it with: frk release --abort');
-  }
-
+  // Take the lock before looking at HEAD and tags, so a release finishing
+  // in another terminal can't change them between the check and the use.
   final lock = dryRun ? null : ReleaseLock.acquire(cfg.root);
   try {
+    final interrupted = interruptedRelease(git);
+    if (interrupted != null) {
+      throw FrkException('the last commit, "release $interrupted", has no tag: an earlier release was interrupted '
+          'before it finished.\nUndo it with: frk release --abort');
+    }
     await _release(cfg, git,
         bump: bump,
         explicit: explicit,
@@ -345,18 +346,21 @@ Nothing has been pushed. Next:
 void abortRelease(AppConfig cfg) {
   final git = Git(cfg.root);
   if (!git.isRepo) throw FrkException('${cfg.root} is not a git repository.');
-  final tag = interruptedRelease(git);
-  if (tag == null) {
-    throw FrkException('there is no interrupted release to undo: the last commit is '
-        '"${git.headSubject}", not an untagged "release vX.Y.Z" commit.');
-  }
-  final changed = git.changedTrackedFiles();
-  if (changed.isNotEmpty) {
-    throw FrkException('commit or stash these changes first, so undoing the release commit cannot touch them:\n'
-        '${changed.map((f) => '  $f').join('\n')}');
-  }
+  // Take the lock first: a release still running elsewhere could tag its
+  // commit between these checks and the undo, and its finished release must
+  // never be undone.
   final lock = ReleaseLock.acquire(cfg.root);
   try {
+    final tag = interruptedRelease(git);
+    if (tag == null) {
+      throw FrkException('there is no interrupted release to undo: the last commit is '
+          '"${git.headSubject}", not an untagged "release vX.Y.Z" commit.');
+    }
+    final changed = git.changedTrackedFiles();
+    if (changed.isNotEmpty) {
+      throw FrkException('commit or stash these changes first, so undoing the release commit cannot touch them:\n'
+          '${changed.map((f) => '  $f').join('\n')}');
+    }
     git.undoLastCommit();
     info('Undid the interrupted "release $tag" commit; pubspec.yaml is back to its previous version.');
     final dist = Directory(p.join(cfg.root, 'dist', tag));
