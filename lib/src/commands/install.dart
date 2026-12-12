@@ -130,12 +130,16 @@ Future<void> install(
   }
 
   try {
-    if (bundletool != null) {
-      await _installBundle(cfg, bundletool, adb, device, artifact, force: force);
-    } else {
-      step('Installing on ${device.name}');
-      await exec(adb, ['-s', device.id, 'install', '-r', if (force) '-d', artifact.path]);
-    }
+    // Ctrl-C or SIGTERM stops the running tool and still runs the cleanup
+    // below (the private password files), then exits with code 130.
+    await guardInterrupts(() async {
+      if (bundletool != null) {
+        await _installBundle(cfg, bundletool, adb, device, artifact, force: force);
+      } else {
+        step('Installing on ${device.name}');
+        await exec(adb, ['-s', device.id, 'install', '-r', if (force) '-d', artifact.path]);
+      }
+    });
   } on FrkException catch (e) {
     if (e.exitCode == exitToolMissing || e.exitCode == exitInterrupted) rethrow;
     throw FrkException('${e.message}\n$_incompatibleHint');
@@ -198,6 +202,7 @@ Future<void> _installBundle(
       '--ks-pass=file:$storePass',
       '--key-pass=file:$keyPass',
     ]);
+    throwIfInterrupted();
     step('Installing on ${device.name}');
     await exec(bundletool.first, [
       ...bundletool.skip(1),

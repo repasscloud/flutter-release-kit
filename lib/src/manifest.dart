@@ -64,6 +64,7 @@ class Manifest {
   String get app => data['app'] as String;
   String get version => data['version'] as String;
   int get build => data['build'] as int;
+  String? get tag => data['tag'] as String?;
 
   List<Map<String, Object?>> get artifacts => (data['artifacts'] as List).cast<Map<String, Object?>>();
 
