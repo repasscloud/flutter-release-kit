@@ -303,7 +303,13 @@ Every setting is described in the comments `frk init` writes (and in [`example/r
    ```
    The same text is in
    [`templates/android-signing.gradle.kts`](https://github.com/repasscloud/flutter-release-kit/blob/main/templates/android-signing.gradle.kts).
-2. Open `android/app/build.gradle.kts` and apply the snippet's three parts:
+   frk prints the Groovy version instead when the app has
+   `android/app/build.gradle` (older Flutter apps). It is also in
+   [`templates/android-signing.gradle`](https://github.com/repasscloud/flutter-release-kit/blob/main/templates/android-signing.gradle).
+   The steps below name the Kotlin lines; the Groovy snippet has the same
+   three parts.
+2. Open `android/app/build.gradle.kts` (or `build.gradle`) and apply the
+   snippet's three parts:
    1. Two lines **above** `android {`: `frkReleaseSigning` and
       `frkSigningValue`.
    2. A `signingConfigs { if (frkReleaseSigning) { create("release") ... } }`
@@ -646,10 +652,14 @@ The build is rejected if it is:
   - the targets, the machine and the Flutter version;
   - the time;
   - every file's SHA-256 and signer.
+- `release-manifest.json` holds the same facts as JSON, for scripts and
+  `frk verify`: app, version, build, tag, commit, Flutter version, targets and
+  each file's size, SHA-256, signer and application ID. It holds no host name
+  or absolute path, so it is safe to publish next to the files.
 - frk then creates the annotated tag `v1.0.0`.
 
 If **anything** fails after the version commit (a build error, a wrong signer,
-a missing file):
+a missing file, or you press Ctrl+C):
 
 - frk undoes the commit with `git reset --keep HEAD~1`;
 - it deletes `dist/vX.Y.Z/`;
@@ -664,7 +674,33 @@ Nothing has been pushed. Next:
   2. Upload dist/v1.0.0/my-app-1.0.0+3.aab in Google Play Console
 ```
 
-### 5.5 Artifacts for each target
+### 5.5 Check and try the release before uploading
+
+```sh
+frk verify v1.0.0                    # checksums, manifest, signer, application ID
+frk install v1.0.0 "Pixel 9"         # the exact .aab, signed with your upload key
+```
+
+- `frk verify` re-reads `dist/vX.Y.Z/` and fails if a file changed, a file is
+  missing from `SHA256SUMS`, or an Android file is debug-signed, signed by
+  another key or built for another application ID. Without a version it checks
+  the last release tag.
+- `frk install` turns the `.aab` into the APKs for that device with
+  [bundletool](https://github.com/google/bundletool) and installs them as an
+  update, so the app keeps its data. That is how Google Play installs it.
+  - It needs `bundletool` on your `PATH`, or `BUNDLETOOL_JAR` set to the jar.
+  - Passwords reach bundletool through private temporary files that are
+    deleted afterwards, never on a command line.
+  - It refuses to install an older build over a newer one unless you add
+    `--force`. Android itself only allows that for debuggable apps, so you may
+    have to uninstall first.
+  - `--apk` installs the release `.apk` with adb instead. `--launch` starts the
+    app afterwards.
+  - "INSTALL_FAILED_UPDATE_INCOMPATIBLE" means the installed app was signed by
+    another key (for example the Play app signing key, or a debug build).
+    Uninstall it first; that deletes its data.
+
+### 5.6 Artifacts for each target
 
 | Target | Release output in `dist/vX.Y.Z/` |
 |---|---|
@@ -810,7 +846,7 @@ It helps to keep drafts of these answers, and the store images, in each app's
 4. **A GitHub release** (optional; only for sideloaded apps):
    ```sh
    gh release create vX.Y.Z dist/vX.Y.Z/<app>-X.Y.Z+N.apk dist/vX.Y.Z/SHA256SUMS \
-     --title "<App> X.Y.Z" --notes-file <(awk '/^## \[X.Y.Z\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)
+     --title "<App> X.Y.Z" --notes-file <(frk changelog vX.Y.Z)
    ```
    (Replace `X.Y.Z` with the real version.)
 
@@ -885,18 +921,48 @@ Choose a higher version.
 frk has already undone the version commit and removed `dist/vX.Y.Z/`. Check
 with `git log -1`: it should not say `release vX.Y.Z`.
 
-If frk itself was killed (for example you pressed Ctrl+C during the build):
+Pressing Ctrl+C is handled the same way: frk stops the build, undoes the
+commit and exits with code 130.
 
-1. Run:
-   ```sh
-   git log -1 --format=%s        # if it says "release vX.Y.Z" and there is no tag:
-   git tag --list vX.Y.Z         # (empty)
-   git reset --keep HEAD~1
-   rm -rf dist/vX.Y.Z
-   ```
-2. Run the release again.
+If frk itself was killed before it could clean up (the computer lost power, or
+the process was force-quit), `frk release` and `frk doctor` notice the release
+commit without a tag and tell you. Then:
 
-### 8.9 Android emulator or iOS simulator doesn't start
+```sh
+frk release --abort
+```
+
+It checks that the last commit is that release commit and that you have no
+other changes, then undoes the commit and removes `dist/vX.Y.Z/`. Run the
+release again afterwards.
+
+"another frk release is running" means a release in this repository is still
+going (or its lock file, `.dart_tool/frk/release.lock`, belongs to a running
+process). A lock left by a process that has gone is ignored.
+
+### 8.9 Icons are missing, or "This application cannot tree shake icons fonts"
+
+Flutter shrinks icon fonts to the icons it can see in your code. If the app
+creates `IconData` at run time (for example from a server-supplied code
+point), those icons are missing in release builds, and Flutter stops with
+"This application cannot tree shake icons fonts".
+
+Keep the fonts whole for one build:
+
+```sh
+frk release v1.4.0 android --no-tree-shake-icons
+```
+
+or for every build of a target, in `release.yaml`:
+
+```yaml
+android:
+  build_args: [--no-tree-shake-icons]
+```
+
+`frk run` doesn't take the option because `flutter run` never shrinks fonts.
+
+### 8.10 Android emulator or iOS simulator doesn't start
 
 - `flutter emulators` lists AVDs. Create one in Android Studio's Device
   Manager.
@@ -940,7 +1006,12 @@ frk build android                        # quick build (+1 build number, not com
 frk build --deploy Pixel_9               # quick build + install + launch
 frk release v1.4.0 android --dry-run     # rehearse
 frk release v1.4.0 android web           # release: checks, commit, build, verify, tag
+frk release patch android                # the next patch version after the last tag
 frk release v1.4.0 --all --skip-unavailable
+frk release --abort                      # undo a release that was killed halfway
+frk verify v1.4.0                        # re-check dist/v1.4.0 before uploading
+frk install v1.4.0 Pixel_9               # install the exact release bundle
+frk changelog v1.4.0                     # release notes for the store
 git push origin main v1.4.0              # publish the commit and tag
 # then upload dist/v1.4.0/<app>-1.4.0+N.aab in Play Console (part 6.3)
 ```

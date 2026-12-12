@@ -1,0 +1,353 @@
+# Command reference
+
+Every command prints its own help with `frk <command> --help` (or
+`frk help <command>`). This page collects them in one place. For the reasons
+behind each step, read the [guide](RELEASING.md).
+
+Run frk anywhere inside an app repository that has a `release.yaml`; frk finds
+it in the current folder or a parent.
+
+- [Global options](#global-options)
+- [Targets](#targets)
+- [Exit codes](#exit-codes)
+- Set up: [init](#frk-init) · [doctor](#frk-doctor) · [keys init](#frk-keys-init-android) ·
+  [version](#frk-version) · [completion](#frk-completion)
+- Develop: [devices](#frk-devices) · [run](#frk-run) · [build](#frk-build)
+- Release: [release](#frk-release) · [verify](#frk-verify) · [install](#frk-install) ·
+  [changelog](#frk-changelog)
+- [JSON output](#json-output)
+- [Environment variables](#environment-variables)
+
+## Global options
+
+| Option | Meaning |
+|---|---|
+| `-h`, `--help` | Print help. Works after any command: `frk release --help`. |
+| `--version` | Print the frk version. |
+| `-C`, `--directory <path>` | Run as if frk was started in `<path>`. |
+| `--[no-]color` | Colour the output. On by default when the output is a terminal. `NO_COLOR` (any value) turns it off. |
+
+## Targets
+
+`android`, `ios`, `macos`, `windows`, `linux` and `web`. Give several as
+`android web` or `android,web`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | The command failed. The message says why and what to do. |
+| 2 | The command line was wrong (unknown command or option, missing argument). |
+| 70 | An internal error: a bug in frk. Please report it. |
+| 127 | A required tool (such as `flutter`, `adb` or `bundletool`) was not found. |
+| 130 | Interrupted with Ctrl+C or SIGTERM. Any release in progress was undone. |
+
+---
+
+## frk init
+
+```
+frk init [--dry-run]
+frk init --gradle [--[no-]groovy]
+```
+
+Creates `release.yaml` from the app. It reads the app's name, its platform
+folders, its Android application ID and its changelog style. It also adds
+`/dist/` to `.gitignore`. frk refuses to overwrite an existing `release.yaml`.
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Print the `release.yaml` that would be written, and change nothing. |
+| `--gradle` | Print the Android signing snippet instead. |
+| `--groovy` / `--no-groovy` | With `--gradle`: print the Groovy (`build.gradle`) or Kotlin (`build.gradle.kts`) snippet. Default: whichever the app uses. |
+
+## frk doctor
+
+```
+frk doctor [--fix] [--json]
+```
+
+Checks:
+- the tools;
+- `release.yaml` and the pubspec version;
+- the Gradle snippet;
+- that the signing key opens and matches `upload_cert_sha256`;
+- how long the upload certificate is still valid;
+- the permissions of key folders (700) and files (600);
+- whether a release was interrupted.
+
+It exits with 1 if anything needs fixing.
+
+| Option | Meaning |
+|---|---|
+| `--fix` | Make secret folders 700 and files 600. |
+| `--json` | Print the checks as JSON ([shape](#doctor---json)). |
+
+## frk keys init android
+
+```
+frk keys init android [--dname "CN=..., O=..., C=AU"]
+```
+
+Creates a new upload key for this app in `~/.android-keys/<app>/upload.p12`.
+It also writes the private settings file
+`~/.config/flutter-release/<app>/android-signing.env`. It never overwrites a
+key. To use a key you already have, see guide part 3.3.
+
+## frk version
+
+```
+frk version [--json]
+```
+
+Shows the pubspec version, the last release tag, the next build number and the
+next patch, minor and major versions.
+
+## frk completion
+
+```
+frk completion <bash|zsh|fish|powershell>
+```
+
+Prints a completion script for commands, options, targets and shells. Install
+it once:
+
+```sh
+# bash (~/.bashrc)
+eval "$(frk completion bash)"
+# zsh (~/.zshrc, after compinit)
+eval "$(frk completion zsh)"
+# fish
+frk completion fish > ~/.config/fish/completions/frk.fish
+```
+
+```powershell
+# PowerShell ($PROFILE)
+frk completion powershell | Out-String | Invoke-Expression
+```
+
+## frk devices
+
+```
+frk devices [--json]
+```
+
+Lists connected devices, Android emulators you can start and iOS simulators
+you can boot (on macOS).
+
+## frk run
+
+```
+frk run [device] [--release|--profile] [--prod] [-- flutter run arguments]
+```
+
+Runs the app with hot reload. If the named emulator or simulator isn't running,
+frk starts it first. Without a device, it lists them. Arguments after `--` go
+to `flutter run` unchanged.
+
+| Option | Meaning |
+|---|---|
+| `--release` | Release mode (not on iOS simulators). |
+| `--profile` | Profile mode. |
+| `--prod` | Use the release flavour, entrypoint and arguments instead of `dev:`. |
+
+## frk build
+
+```
+frk build <targets|all> [options]
+frk build --deploy <device> [options]
+```
+
+A quick build for testing. Android builds are signed with the debug key. Before
+building, frk raises the build number in `pubspec.yaml`, but doesn't commit it.
+
+| Option | Meaning |
+|---|---|
+| `--deploy <device>` | Build, install and launch on this device. |
+| `--debug` | Debug mode (default: release mode, debug-signed). |
+| `--prod` | Use the release flavour, entrypoint and arguments instead of `dev:`. |
+| `--no-bump` | Keep the build number. |
+| `--no-tree-shake-icons` | Keep icon fonts whole (guide 8.9). Not with `--deploy`. |
+
+## frk release
+
+```
+frk release <vX.Y.Z|patch|minor|major> <targets|--all> [options]
+frk release --abort
+```
+
+A signed release. In order, frk:
+
+1. checks the branch is clean and fetches tags;
+2. checks the version is higher than the last tag, and that CHANGELOG.md has a
+   section for it (when required);
+3. opens the signing key;
+4. runs analyze and test;
+5. commits the version;
+6. builds and verifies each artefact;
+7. writes `dist/vX.Y.Z/`, with `SHA256SUMS`, `release-record.txt` and
+   `release-manifest.json`;
+8. tags the commit.
+
+If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
+
+`patch`, `minor` and `major` pick the next version after the last `vX.Y.Z` tag.
+
+| Option | Meaning |
+|---|---|
+| `--all` | Every target in `release.yaml`. |
+| `--dry-run` | Run every check; change nothing. |
+| `--skip-checks` | Skip `flutter analyze` and `flutter test`. |
+| `--skip-unavailable` | With `--all`, leave out targets this machine can't build. |
+| `--offline` | Don't fetch tags first. |
+| `--abort` | Undo the version commit of a release that was killed before it could clean up. |
+| `--no-tree-shake-icons` | Keep icon fonts whole (guide 8.9). |
+
+Only one release runs at a time in a repository. The lock is
+`.dart_tool/frk/release.lock`.
+
+## frk verify
+
+```
+frk verify [vX.Y.Z]
+```
+
+Re-checks `dist/vX.Y.Z/` (default: the last release tag):
+- every file matches `SHA256SUMS`;
+- no file is missing from it;
+- the manifest agrees;
+- Android files aren't debug-signed;
+- Android files are signed by the expected key: `upload_cert_sha256`, or else
+  the signer recorded at release time;
+- Android files have the right application ID.
+
+It needs no signing passwords.
+
+## frk install
+
+```
+frk install <vX.Y.Z[+N]|file.aab|file.apk> <device> [--apk] [--force] [--launch]
+```
+
+Installs a release from `dist/` on an Android device as an update, keeping the
+app's data. An `.aab` goes through
+[bundletool](https://github.com/google/bundletool), signed with the upload key,
+the way Google Play installs it. It needs `bundletool` on `PATH` or
+`BUNDLETOOL_JAR`.
+
+| Option | Meaning |
+|---|---|
+| `--apk` | Install the release `.apk` (with adb) when both exist. |
+| `--force` | Allow an older build than the one installed. |
+| `--launch` | Start the app afterwards. |
+
+## frk changelog
+
+```
+frk changelog [vX.Y.Z]
+```
+
+Prints that version's section of `CHANGELOG.md` (default: the pubspec version),
+for store release notes or `gh release create --notes-file`.
+
+---
+
+## JSON output
+
+`--json` output goes to stdout, and anything else frk prints goes to stderr, so
+`frk doctor --json | jq` always gets valid JSON. Each shape has a
+`schemaVersion`. Fields may be added within a version; a breaking change raises
+it.
+
+### version --json
+
+```json
+{
+  "schemaVersion": 1,
+  "app": "my-app",
+  "version": "1.4.0",
+  "build": 12,
+  "lastRelease": "v1.3.2",
+  "nextBuild": 13,
+  "next": {"patch": "v1.3.3", "minor": "v1.4.0", "major": "v2.0.0"}
+}
+```
+
+Before the first release, `lastRelease` and `next` are `null`.
+
+### devices --json
+
+```json
+{
+  "schemaVersion": 1,
+  "devices": [{"id": "emulator-5554", "name": "sdk gphone64 arm64", "platform": "android-arm64", "emulator": true}],
+  "emulators": [{"id": "Pixel_9", "name": "Pixel 9", "platform": "android"}],
+  "simulators": [{"id": "6A1F…", "name": "iPhone 17", "runtime": "iOS 26.0"}]
+}
+```
+
+### doctor --json
+
+```json
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "problems": 1,
+  "app": "my-app",
+  "root": "/path/to/my_app",
+  "checks": [
+    {"section": "Tools", "status": "ok", "message": "flutter: Flutter 3.38.0"},
+    {"section": "Android signing", "status": "problem", "message": "android-signing.env can be read by other users (mode 644)"}
+  ]
+}
+```
+
+`status` is `ok`, `problem` or `note`. A note is a warning that doesn't fail
+the check.
+
+### release-manifest.json
+
+Written to `dist/vX.Y.Z/` by every release:
+
+```json
+{
+  "schemaVersion": 1,
+  "tool": {"name": "frk", "version": "0.2.0"},
+  "app": "my-app",
+  "version": "1.4.0",
+  "build": 13,
+  "tag": "v1.4.0",
+  "commit": "3f2c…",
+  "createdAt": "2026-12-12T03:14:15.000Z",
+  "host": {"os": "macos"},
+  "flutter": "Flutter 3.38.0 • channel stable • …",
+  "targets": ["android", "web"],
+  "artifacts": [
+    {
+      "file": "my-app-1.4.0+13.aab",
+      "target": "android",
+      "size": 21733120,
+      "sha256": "9b1d…",
+      "signer": {"subject": "CN=My Company, C=AU", "sha256": "AB:CD:…"},
+      "applicationId": "com.example.myapp"
+    }
+  ]
+}
+```
+
+`signer` and `applicationId` are present for Android files only. The manifest
+holds no secrets, host names or absolute paths.
+
+## Environment variables
+
+| Variable | Used for |
+|---|---|
+| `FRK_FLUTTER` | The `flutter` executable to use. Otherwise frk uses the project's FVM SDK (`.fvmrc`), then `flutter` on `PATH`. |
+| `FRK_CONFIG_HOME` | Where per-app settings live (default `~/.config/flutter-release`). |
+| `BUNDLETOOL_JAR` | bundletool's jar, for `frk install`, when `bundletool` isn't on `PATH`. |
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | The Android SDK (for `apksigner`). |
+| `NO_COLOR` | Turns colour off. |
+
+During a release build, frk passes the signing values to Gradle as `FRK_*`
+variables. It removes them from every other build.

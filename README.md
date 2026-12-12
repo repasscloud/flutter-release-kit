@@ -1,45 +1,76 @@
-# Flutter Release Kit (`frk`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/assets/branding/frk-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/assets/branding/frk-logo.svg">
+    <img alt="frk" src="https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/assets/branding/frk-tag.svg" height="96">
+  </picture>
+</p>
 
-[![pub package](https://img.shields.io/pub/v/flutter_release_kit.svg)](https://pub.dev/packages/flutter_release_kit)
+<h3 align="center">Predictable, verified releases for Flutter apps — from your own machine.</h3>
 
-`frk` is a command-line tool that builds, deploys and releases Flutter apps, the
-same way in every app. It runs entirely on your own machine: no CI service, no
-cloud account, and it never pushes or uploads for you.
+<p align="center">
+  <a href="https://pub.dev/packages/flutter_release_kit"><img alt="pub package" src="https://img.shields.io/pub/v/flutter_release_kit.svg"></a>
+  <a href="https://github.com/repasscloud/flutter-release-kit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/repasscloud/flutter-release-kit/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/repasscloud/flutter-release-kit/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue.svg"></a>
+  <a href="https://dart.dev"><img alt="Dart SDK" src="https://img.shields.io/badge/dart-%3E%3D3.6-0175C2.svg"></a>
+</p>
 
-```sh
-frk devices                          # phones, emulators and simulators you can run on
-frk run "iPhone 17"                  # boots the simulator, runs with hot reload
-frk build --deploy "Pixel 9"         # quick build, install and launch on a device
-frk release v1.4.0 android web       # checked, signed, verified, committed and tagged
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="https://github.com/repasscloud/flutter-release-kit/blob/main/doc/commands.md">Commands</a> ·
+  <a href="https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md">Full guide</a> ·
+  <a href="https://github.com/repasscloud/flutter-release-kit/blob/main/CHANGELOG.md">Changelog</a>
+</p>
+
+---
+
+**frk** is a command-line tool that builds, deploys and releases Flutter apps,
+the same way in every app. It runs on your own machine: no CI service, no cloud
+account, no telemetry. It never pushes or uploads for you.
+
+```console
+$ frk release patch web
+==> Checking the repository
+Branch main, commit cb5077f68f25
+
+==> Checking the version
+Next patch version after v1.3.2: v1.3.3
+Last release: v1.3.2
+pubspec.yaml: 1.3.2+13  ->  1.3.3+14
+CHANGELOG.md has a [1.3.3] section.
+
+==> flutter analyze
+==> flutter test
+==> Committing version 1.3.3+14
+==> Building web
+$ flutter build web --release
+
+==> Released my-app v1.3.3 (build 14)
+  dist/v1.3.3/my-app-1.3.3+14-web.zip
+  dist/v1.3.3/SHA256SUMS
+  dist/v1.3.3/release-record.txt
+  dist/v1.3.3/release-manifest.json
+
+Nothing has been pushed. Next:
+  1. Push the release commit and tag:
+       git push origin main v1.3.3
+  2. Publish dist/v1.3.3/my-app-1.3.3+14-web.zip to your web host.
 ```
 
-## Why
+For Android, frk also opens the signing key before building, and checks every
+`.aab` and `.apk` for its signer and application ID before tagging.
 
-Release steps tend to be different in every repository: a shell script here,
-a `key.properties` file there, build numbers bumped by hand. Signing passwords
-sometimes end up inside the project folder. `frk` gives every app the same
-commands and the same rules:
+## Why frk
 
-- **Versions only go up.** `frk release vX.Y.Z` refuses any version that isn't
-  higher than the last `vX.Y.Z` git tag, and it fetches tags first. The build
-  number goes up by itself on every build and release, so a store never sees
-  the same one twice.
-- **Signing is verified, not assumed.**
-  - The key is opened before the slow build starts.
-  - Every Android `.aab` and `.apk` is rejected if it is debug-signed, signed
-    by the wrong key, or built for the wrong application ID.
-  - You can pin each app's certificate fingerprint in `release.yaml`.
-- **Secrets stay out of repositories:**
-  - one key per app, in `~/.android-keys/<app>/`;
-  - its settings in `~/.config/flutter-release/<app>/android-signing.env`;
-  - folders mode 700 and files 600. `frk doctor` checks this and `--fix`
-    corrects it.
-- **Releases are reproducible.**
-  - Each release builds from its own commit and writes `dist/vX.Y.Z/` with a
-    `SHA256SUMS` file and a release record (commit, signer, Flutter version).
-  - If anything fails, frk undoes the version commit and creates no tag.
-- **Devices are one command away.** frk lists, boots and launches Android
-  emulators and iOS simulators by name.
+| Without frk | With frk |
+|---|---|
+| A different release script, or none, in every repository | The same commands and rules in every app |
+| Build numbers bumped by hand; Play rejects a reused one | Build numbers go up on every build; versions must beat the last tag |
+| `key.properties` and passwords inside the project folder | One key per app, outside the repository, permissions checked |
+| "Is this the upload key or the debug key?" | Every `.aab`/`.apk` is checked for signer and application ID before it's tagged |
+| A failed build leaves a half-made version commit | Any failure, or Ctrl+C, undoes the commit; nothing is tagged |
+| "Which commit was this build?" | `dist/vX.Y.Z/` with checksums, a release record and a JSON manifest |
 
 ## Install
 
@@ -47,29 +78,117 @@ commands and the same rules:
 dart pub global activate flutter_release_kit
 ```
 
-Make sure `~/.pub-cache/bin` is on your `PATH`; Dart prints the exact line to
-add. Then run `frk --help`.
+Make sure `~/.pub-cache/bin` is on your `PATH` (Dart prints the line to add),
+then run `frk --help`.
 
 You also need:
-
 - Flutter;
-- a JDK 17+ for `keytool`;
-- Android SDK build-tools and platform-tools, for Android;
-- Xcode, for iOS and macOS.
+- a JDK 17+ (for `keytool`);
+- for Android: Android SDK build-tools and platform-tools;
+- for iOS and macOS: Xcode.
 
-## Set up an app
+`frk install` also needs [bundletool](https://github.com/google/bundletool).
+frk uses the project's [FVM](https://fvm.app)-pinned Flutter when there is one.
+
+## Quick start
 
 ```sh
 cd my_app
-frk init               # writes release.yaml from your app; adds /dist/ to .gitignore
-frk init --gradle      # prints the snippet to paste into android/app/build.gradle.kts
-frk keys init android  # creates this app's upload key (or register an existing key)
-frk doctor             # every line should be ✓
+frk init                    # writes release.yaml from your app; adds /dist/ to .gitignore
+frk init --gradle           # the signing snippet for android/app/build.gradle(.kts)
+frk keys init android       # this app's upload key (or register an existing one)
+frk doctor                  # every line should be ✓
+
+frk release v1.0.0 android --dry-run   # rehearse: every check, no changes
+frk release v1.0.0 android             # the real thing
+frk verify                             # re-check dist/v1.0.0 before uploading
+git push origin main v1.0.0
 ```
+
+Day to day:
+
+```sh
+frk devices                  # phones, emulators and simulators
+frk run "iPhone 17"          # boots the simulator, runs with hot reload
+frk build --deploy "Pixel 9" # quick build, install and launch
+frk install v1.0.0 "Pixel 9" # install the exact release bundle, keeping app data
+```
+
+## How a release works
+
+```mermaid
+flowchart LR
+  A[Clean branch,<br/>tags fetched] --> B[Version higher<br/>than last tag?]
+  B --> C[Changelog<br/>section?]
+  C --> D[Signing key<br/>opens?]
+  D --> E[analyze<br/>+ test]
+  E --> F[Commit<br/>version]
+  F --> G[Build each<br/>target]
+  G --> H[Verify signer<br/>+ application ID]
+  H --> I[dist/vX.Y.Z<br/>checksums + manifest]
+  I --> J[Tag vX.Y.Z]
+  F -. failure or Ctrl+C .-> R[Undo commit,<br/>remove dist,<br/>no tag]
+  G -.-> R
+  H -.-> R
+```
+
+frk stops at the first problem, with a message that says what to do. Every step
+before the commit changes nothing. The guide explains
+[each step](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md#54-what-frk-does-step-by-step).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `frk init` | Create `release.yaml` for this app (`--gradle`: print the signing snippet) |
+| `frk doctor` | Check tools, config, the signing key, certificate expiry and permissions |
+| `frk keys init android` | Create a per-app upload key and its private settings file |
+| `frk devices` | List devices, emulators and simulators |
+| `frk run [device]` | Run with hot reload, booting the device if needed |
+| `frk build <targets\|all>` | Quick debug-signed build (`--deploy <device>`: install and launch) |
+| `frk version` | Current version, last release, next build and next versions |
+| `frk release <vX.Y.Z\|patch\|minor\|major> <targets\|--all>` | Checks, version commit, signed build, verification, `dist/`, tag |
+| `frk release --abort` | Undo a release that was killed before it could clean up |
+| `frk verify [vX.Y.Z]` | Re-check a release's checksums, manifest, signer and application ID |
+| `frk install <vX.Y.Z> <device>` | Install a released Android build on a device |
+| `frk changelog [vX.Y.Z]` | Print a version's release notes from `CHANGELOG.md` |
+| `frk completion <shell>` | Shell completion for bash, zsh, fish and PowerShell |
+
+Every command has `--help`. `--json` works for `version`, `devices` and
+`doctor`, and `-C <path>` runs frk in another folder. The
+[command reference](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/commands.md)
+covers every option, the JSON shapes and the exit codes.
+
+## Platform support
+
+What each **target** produces:
+
+| Target | Quick build / deploy | Release |
+|---|---|---|
+| android | ✓ | ✓ signed `.aab` (Google Play) and/or `.apk`, verified |
+| web | ✓ | ✓ `.zip` of `build/web` |
+| linux | ✓ | ✓ `.tar.gz` |
+| ios | ✓ | not yet ([#11](https://github.com/repasscloud/flutter-release-kit/issues/11)) |
+| macos | ✓ | not yet ([#4](https://github.com/repasscloud/flutter-release-kit/issues/4)) |
+| windows | ✓ | not yet ([#13](https://github.com/repasscloud/flutter-release-kit/issues/13)) |
+
+Where frk **runs** (the host):
+
+| Host | frk itself | Can build |
+|---|---|---|
+| macOS | ✓ tested in CI | android, web, ios, macos |
+| Linux | ✓ tested in CI | android, web, linux |
+| Windows | ✓ unit and CLI tests in CI; release flow not yet tested end to end | android, web, windows |
+
+Flutter can't cross-compile desktop or Apple targets. frk says so instead of
+silently skipping a target.
+
+## Configuration
 
 `release.yaml` is committed and holds no secrets:
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/schema/release.schema.json
 app: my-app
 branch: main
 changelog: required          # needs "## [X.Y.Z] - date" in CHANGELOG.md
@@ -81,61 +200,79 @@ android:
   upload_cert_sha256: AB:CD:...
 ```
 
-## Commands
+The first line gives editors completion and validation. Every setting is in the
+[configuration reference](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/configuration.md).
 
-| Command | What it does |
-|---|---|
-| `frk init [--gradle]` | Create `release.yaml` for this app, or print the Gradle signing snippet |
-| `frk doctor [--fix]` | Check tools, config, the signing key and file permissions |
-| `frk keys init android` | Create a new per-app upload key and its private settings file |
-| `frk devices` | List devices, emulators and simulators |
-| `frk run [device]` | Run with hot reload, booting the device if needed |
-| `frk build <targets\|all>` | Quick debug-signed build; the build number goes up (not committed) |
-| `frk build --deploy <device>` | Quick build, install and launch |
-| `frk version` | Current version, last release and next build number |
-| `frk release vX.Y.Z <targets\|--all>` | Checks, version commit, signed build, verification, `dist/`, tag |
+## Signing and secrets
 
-Release options:
+- **One key per app**, in `~/.android-keys/<app>/`. Its settings are in
+  `~/.config/flutter-release/<app>/android-signing.env`. Both are outside the
+  repository, with folders 700 and files 600. `frk doctor --fix` corrects
+  permissions.
+- **Checked before and after the build.** frk opens the key before building,
+  and pins its fingerprint if you set `upload_cert_sha256`. After the build,
+  it rejects any artefact that is debug-signed, signed by another key or built
+  for another application ID.
+- **Never exposed.** Passwords reach keytool and Gradle through environment
+  variables, and bundletool through private temporary files. They never
+  appear on a command line, in the output or in a release record.
+- **Never published by frk.** frk never pushes, uploads or contacts any service
+  except `git fetch --tags` (skip it with `--offline`).
 
-- `--dry-run` checks everything and changes nothing;
-- `--skip-checks` skips analyze and test;
-- `--skip-unavailable` makes `--all` leave out targets this machine can't build;
-- `--offline` skips fetching tags.
+## Versioning rules
 
-## What each target can do
+- A release version must be higher than the last `vX.Y.Z` tag. Tags are
+  fetched first.
+- `patch`, `minor` and `major` work it out for you.
+- The build number (`+N`) goes up on every build and release, so a store never
+  sees the same one twice.
+- Releases are made only from the configured branch, with a clean tree.
+- Prerelease versions (`v1.2.0-rc.1`) are not supported.
 
-| Target | Quick build / deploy | Release |
-|---|---|---|
-| android | ✓ | ✓ signed `.aab` (Google Play) and/or `.apk`, verified |
-| web | ✓ | ✓ `.zip` of `build/web` |
-| linux | ✓ (on Linux) | ✓ `.tar.gz` (on Linux) |
-| ios | ✓ (on macOS) | planned |
-| macos | ✓ (on macOS) | planned |
-| windows | ✓ (on Windows) | planned |
+## More
 
-Flutter can't cross-compile desktop or Apple targets. frk says so instead of
-silently skipping a target.
+- [Full guide](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md):
+  concepts, machine setup, key backups, Google Play step by step,
+  troubleshooting.
+- [Using frk in CI](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/ci.md).
+- [Architecture](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/architecture.md)
+  and [contributing](https://github.com/repasscloud/flutter-release-kit/blob/main/CONTRIBUTING.md).
+- [Security policy](https://github.com/repasscloud/flutter-release-kit/blob/main/SECURITY.md).
 
-## Documentation
+<details>
+<summary><b>FAQ</b></summary>
 
-The full guide, [doc/RELEASING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md),
-covers:
+**Does frk upload to Google Play or the App Store?**
+No. frk produces verified, signed files and tells you where to upload them. The
+upload, and pushing the release commit and tag, are yours to do. That keeps
+frk free of store accounts and API keys.
 
-- version and build numbers;
-- the debug, upload and app signing keys;
-- machine setup and key backups;
-- adding frk to an app;
-- day-to-day device work;
-- a release explained line by line;
-- uploading to Google Play, step by step;
-- troubleshooting.
+**Can I use my existing upload key?**
+Yes. Register it instead of running `frk keys init android`
+([guide part 3.3](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md#33-create-the-key-or-register-an-existing-one)).
+
+**My app builds icon names at run time and icons are missing.**
+Use `--no-tree-shake-icons`, or `build_args: [--no-tree-shake-icons]` in
+`release.yaml`
+([guide 8.9](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md#89-icons-are-missing-or-this-application-cannot-tree-shake-icons-fonts)).
+
+**I pressed Ctrl+C during a release.**
+frk undoes the version commit before it exits. If it was killed outright,
+`frk release --abort` cleans up.
+
+**Is my Gradle file Kotlin or Groovy?**
+Either works. `frk init --gradle` prints the right snippet.
+
+</details>
 
 ## Contributing
 
-Issues and pull requests are welcome at
-https://github.com/repasscloud/flutter-release-kit. Run `dart analyze` and
-`dart test` before sending changes.
+Issues and pull requests are welcome. See
+[CONTRIBUTING.md](https://github.com/repasscloud/flutter-release-kit/blob/main/CONTRIBUTING.md).
 
-## License
+## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/repasscloud/flutter-release-kit/blob/main/LICENSE).
+
+Flutter and Dart are trademarks of Google LLC. frk is not endorsed by or
+affiliated with Google LLC.
