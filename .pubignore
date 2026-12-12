@@ -1,0 +1,12 @@
+# A .pubignore replaces .gitignore when publishing, so repeat every .gitignore rule here.
+.dart_tool/
+.packages
+build/
+script-*.sh
+
+# Repository-only files (the README links to them on GitHub).
+.github/
+assets/
+AGENTS.md
+CLAUDE.md
+doc/IMPLEMENTATION_TRACKER.md

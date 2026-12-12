@@ -21,7 +21,7 @@ void main() {
   });
 
   test('the shipped templates and example parse', () {
-    for (final file in ['templates/release.yaml', 'example/release.yaml']) {
+    for (final file in ['example/release.yaml']) {
       final cfg = parseConfig(File(file).readAsStringSync(), root: '/tmp');
       expect(cfg.app, 'my-app', reason: file);
     }

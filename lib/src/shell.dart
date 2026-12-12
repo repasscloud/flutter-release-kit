@@ -101,14 +101,6 @@ String? which(String tool) {
 String _quote(String arg) =>
     RegExp(r'^[A-Za-z0-9_./:=+@,%-]+$').hasMatch(arg) ? arg : "'${arg.replaceAll("'", "'\\''")}'";
 
-/// Asks a yes/no question on the terminal. Returns false when not interactive.
-bool confirm(String question) {
-  if (!stdin.hasTerminal) return false;
-  stdout.write('$question [y/N] ');
-  final answer = stdin.readLineSync()?.trim().toLowerCase() ?? '';
-  return answer == 'y' || answer == 'yes';
-}
-
 /// Reads a line without echoing it (for passwords).
 String readSecret(String prompt) {
   if (!stdin.hasTerminal) throw FrkException('a terminal is needed to type the password.');

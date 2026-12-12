@@ -287,7 +287,7 @@ Open the file and check it:
 
 Then commit the file. It holds no secrets.
 
-Every setting is described in the comments `frk init` writes (and in [`templates/release.yaml`](../templates/release.yaml)). Two optional extras:
+Every setting is described in the comments `frk init` writes (and in [`example/release.yaml`](https://github.com/repasscloud/flutter-release-kit/blob/main/example/release.yaml)). Two optional extras:
 
 - **Flavors.** If the app has Android product flavors, set `android.flavor` to
   the one that ships, and `dev.android.flavor` to the one for testing.
@@ -302,7 +302,7 @@ Every setting is described in the comments `frk init` writes (and in [`templates
    frk init --gradle
    ```
    The same text is in
-   [`templates/android-signing.gradle.kts`](../templates/android-signing.gradle.kts).
+   [`templates/android-signing.gradle.kts`](https://github.com/repasscloud/flutter-release-kit/blob/main/templates/android-signing.gradle.kts).
 2. Open `android/app/build.gradle.kts` and apply the snippet's three parts:
    1. Two lines **above** `android {`: `frkReleaseSigning` and
       `frkSigningValue`.
