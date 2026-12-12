@@ -72,6 +72,10 @@ Every 0.1.0 command and flag still works the same way.
   running is refused.
 - `frk doctor` reported a missing signing snippet for apps that use a Groovy
   `build.gradle`.
+- `frk install`: Ctrl-C while bundletool runs still deletes the temporary
+  password files (exit 130).
+- `frk verify` fails when the release folder holds another release's files,
+  even if their checksums agree.
 
 ## [0.1.0] - 2026-11-30
 

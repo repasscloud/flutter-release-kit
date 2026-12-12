@@ -2,6 +2,7 @@
 @TestOn('mac-os || linux')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -39,6 +40,11 @@ for a in "\$@"; do
     --output=*) touch "\${a#--output=}" ;;
   esac
 done
+# FAKE_BUNDLETOOL=slow: note where the password file is, then hang in build-apks.
+if [ "\$FAKE_BUNDLETOOL" = slow ] && [ "\$1" = build-apks ]; then
+  for a in "\$@"; do case "\$a" in --ks-pass=file:*) echo "\${a#*=file:}" > "${s.root}/passfile" ;; esac; done
+  sleep 30
+fi
 exit 0
 ''');
     s.write('pubspec.yaml', 'name: demo\nversion: 1.0.0+5\n');
@@ -74,6 +80,25 @@ exit 0
     final apks = RegExp(r'--output=(\S+)').firstMatch(build)![1]!;
     expect(Directory(p.dirname(apks)).existsSync(), isFalse);
     expect('${r.stdout}', contains('Updating build 3 to 5'));
+  });
+
+  test('Ctrl-C during bundletool still deletes the password files (exit 130)', () async {
+    final process = await s.startFrk(['install', 'v1.0.0', 'Pixel 9'], env: {'FAKE_BUNDLETOOL': 'slow'});
+    final out = StringBuffer();
+    process.stdout.transform(utf8.decoder).listen(out.write);
+    process.stderr.transform(utf8.decoder).listen(out.write);
+    final marker = File(p.join(s.root, 'passfile'));
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (!marker.existsSync() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final passFile = marker.readAsStringSync().trim();
+    expect(File(passFile).existsSync(), isTrue, reason: 'the file exists while bundletool runs');
+    process.kill(ProcessSignal.sigint);
+    final code = await process.exitCode.timeout(const Duration(seconds: 20));
+    expect(code, 130, reason: '$out');
+    expect(Directory(p.dirname(passFile)).existsSync(), isFalse, reason: 'the private folder is deleted');
+    expect('$out', isNot(contains(_password)));
   });
 
   test('refuses a downgrade unless --force', () {

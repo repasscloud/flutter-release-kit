@@ -59,6 +59,13 @@ int verify(AppConfig cfg, {String? versionArg}) {
   if (manifest != null) {
     r.section('Manifest ($manifestFileName)');
     if (manifest.app != cfg.app) r.bad("manifest is for '${manifest.app}', not '${cfg.app}'");
+    // A folder copied from another release must not pass as this one.
+    if (manifest.tag != tag || manifest.version != tag.substring(1)) {
+      r.bad('manifest is for release ${manifest.tag ?? 'v${manifest.version}'}, not $tag '
+          '(was another release copied into dist/$tag/?)');
+    } else {
+      r.ok('manifest is for $tag (build ${manifest.build})');
+    }
     for (final a in manifest.artifacts) {
       final name = a['file'] as String;
       final file = File(p.join(dist, name));

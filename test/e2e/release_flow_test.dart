@@ -245,6 +245,19 @@ void main() {
       expect('${r.stdout}', contains('does not match its checksum'));
     });
 
+    test('fails when another release was copied into the folder', () {
+      // Every checksum agrees, but these are v1.1.0's files, not v1.2.0's.
+      final from = Directory(p.join(s.repo, 'dist/v1.1.0'));
+      final to = Directory(p.join(s.repo, 'dist/v1.2.0'))..createSync();
+      for (final f in from.listSync().whereType<File>()) {
+        f.copySync(p.join(to.path, p.basename(f.path)));
+      }
+      final r = s.frk(['verify', 'v1.2.0']);
+      expect(r.exitCode, 1, reason: output(r));
+      expect('${r.stdout}', contains('manifest is for release v1.1.0, not v1.2.0'));
+      expect('${r.stdout}', isNot(contains('verified.')));
+    });
+
     test('fails for a file that is not in SHA256SUMS', () {
       s.write('dist/v1.1.0/extra.apk', 'x');
       final r = s.frk(['verify', 'v1.1.0']);
