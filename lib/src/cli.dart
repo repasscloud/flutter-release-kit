@@ -349,7 +349,8 @@ class ReleaseCommand extends FrkCommand {
       ..addFlag('skip-checks', negatable: false, help: 'Skip flutter analyze and flutter test.')
       ..addFlag('skip-unavailable', negatable: false, help: 'With --all, leave out targets this machine cannot build.')
       ..addFlag('offline', negatable: false, help: 'Do not fetch tags from origin first.')
-      ..addFlag('abort', negatable: false, help: 'Undo the version commit of an interrupted release.');
+      ..addFlag('abort',
+          negatable: false, help: 'Undo the version commit of an interrupted release (with --dry-run: only show it).');
     addTreeShakeFlag();
   }
   @override
@@ -360,13 +361,19 @@ class ReleaseCommand extends FrkCommand {
   final category = 'Release';
   @override
   String get invocation => 'frk release <vX.Y.Z|patch|minor|major> <targets|--all> [options]\n'
-      '       frk release --abort';
+      '       frk release --abort [--dry-run]';
 
   @override
   Future<int> run() async {
     if (args.flag('abort')) {
       noPositional();
-      abortRelease(loadConfig());
+      final ignored = ['all', 'skip-checks', 'skip-unavailable', 'offline', 'tree-shake-icons']
+          .where(args.wasParsed)
+          .map((o) => '--$o');
+      if (ignored.isNotEmpty) {
+        usageException('--abort only undoes a commit; ${ignored.join(', ')} has no effect with it.');
+      }
+      abortRelease(loadConfig(), dryRun: args.flag('dry-run'));
       return 0;
     }
     if (rest.isEmpty) usageException('give the version first: frk release v1.2.0 android (or patch, minor, major)');

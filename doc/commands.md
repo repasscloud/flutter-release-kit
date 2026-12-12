@@ -174,7 +174,7 @@ building, frk raises the build number in `pubspec.yaml`, but doesn't commit it.
 
 ```
 frk release <vX.Y.Z|patch|minor|major> <targets|--all> [options]
-frk release --abort
+frk release --abort [--dry-run]
 ```
 
 A signed release. In order, frk:
@@ -201,7 +201,7 @@ If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
 | `--skip-checks` | Skip `flutter analyze` and `flutter test`. |
 | `--skip-unavailable` | With `--all`, leave out targets this machine can't build. |
 | `--offline` | Don't fetch tags first. |
-| `--abort` | Undo the version commit of a release that was killed before it could clean up. |
+| `--abort` | Undo the version commit of a release that was killed before it could clean up. With `--dry-run`, only show what it would undo. |
 | `--no-tree-shake-icons` | Keep icon fonts whole (guide 8.9). |
 
 Only one release runs at a time in a repository. It holds an operating-system

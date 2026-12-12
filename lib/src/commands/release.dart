@@ -343,13 +343,14 @@ Nothing has been pushed. Next:
 /// Only acts when HEAD is an untagged `release vX.Y.Z` commit (see
 /// [interruptedRelease]) and no other tracked file is modified, so it can never
 /// discard anyone's work.
-void abortRelease(AppConfig cfg) {
+void abortRelease(AppConfig cfg, {bool dryRun = false}) {
   final git = Git(cfg.root);
   if (!git.isRepo) throw FrkException('${cfg.root} is not a git repository.');
   // Take the lock first: a release still running elsewhere could tag its
   // commit between these checks and the undo, and its finished release must
-  // never be undone.
-  final lock = ReleaseLock.acquire(cfg.root);
+  // never be undone. A dry run changes nothing, so it takes no lock, as with
+  // `frk release --dry-run`.
+  final lock = dryRun ? null : ReleaseLock.acquire(cfg.root);
   try {
     final tag = interruptedRelease(git);
     if (tag == null) {
@@ -361,15 +362,22 @@ void abortRelease(AppConfig cfg) {
       throw FrkException('commit or stash these changes first, so undoing the release commit cannot touch them:\n'
           '${changed.map((f) => '  $f').join('\n')}');
     }
+    final dist = Directory(p.join(cfg.root, 'dist', tag));
+    if (dryRun) {
+      info('Dry run: nothing changed. frk release --abort would:\n'
+          '  - undo the "release $tag" commit (${git.head.substring(0, 12)}), putting pubspec.yaml back to its '
+          'previous version;\n'
+          '${dist.existsSync() ? '  - remove the incomplete dist/$tag/.\n' : ''}');
+      return;
+    }
     git.undoLastCommit();
     info('Undid the interrupted "release $tag" commit; pubspec.yaml is back to its previous version.');
-    final dist = Directory(p.join(cfg.root, 'dist', tag));
     if (dist.existsSync()) {
       dist.deleteSync(recursive: true);
       info('Removed the incomplete dist/$tag/.');
     }
   } finally {
-    lock.release();
+    lock?.release();
   }
 }
 
