@@ -9,3 +9,4 @@ script-*.sh
 assets/
 AGENTS.md
 CLAUDE.md
+closed-issues.md
