@@ -118,6 +118,19 @@ void main() {
     expect(s.gitOut(['log', '-1', '--format=%s']), 'release v1.1.0');
   });
 
+  test('--abort is refused while a release holds the lock, before HEAD is inspected', () {
+    // A release in another terminal holds the lock (this test process is
+    // alive) and has just tagged its commit. --abort must not look at HEAD.
+    s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+6\n');
+    s.git(['commit', '-qam', 'release v1.1.0']);
+    s.git(['tag', 'v1.1.0']);
+    s.write('.dart_tool/frk/release.lock', '$pid 2026-01-01T00:00:00Z\n');
+    final r = s.frk(['release', '--abort']);
+    expect(r.exitCode, 1);
+    expect('${r.stderr}', contains('another frk release is running'));
+    expect(s.gitOut(['log', '-1', '--format=%s']), 'release v1.1.0', reason: 'nothing was undone');
+  });
+
   test('a second release while one is running is refused', () {
     s.write('.dart_tool/frk/release.lock', '$pid 2026-01-01T00:00:00Z\n'); // this test process: alive
     final r = s.frk(['release', 'v1.1.0', 'web']);
