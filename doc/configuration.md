@@ -25,7 +25,7 @@ is tested to allow exactly the keys frk accepts.
 ## Top level
 
 | Key | Type | Default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `app` | string, required | — | Short name: lower-case letters, digits and `-`. Used in artefact names (`dist/vX.Y.Z/<app>-X.Y.Z+N.aab`) and as the default secrets folder. |
 | `branch` | string | `main` | Releases are only made from this branch. |
 | `changelog` | `required` \| `optional` | `optional` | `required`: a release stops unless `CHANGELOG.md` has a `## [X.Y.Z]` section for it. |
@@ -39,7 +39,7 @@ is tested to allow exactly the keys frk accepts.
 Every target section (`android:`, `web:`, …) accepts:
 
 | Key | Type | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `flavor` | string | `--flavor` for release builds. |
 | `entrypoint` | string | `-t`, when it isn't `lib/main.dart`. |
 | `build_args` | list of strings | Extra `flutter build` arguments, such as `[--wasm]`, `[--dart-define=KEY=value]` or `[--no-tree-shake-icons]`. |
@@ -48,7 +48,7 @@ Every target section (`android:`, `web:`, …) accepts:
 `android:` is required when `android` is a target, and also accepts:
 
 | Key | Type | Default | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `application_id` | string, required | — | Must match `applicationId` in `android/app/build.gradle(.kts)`. Every release artefact is checked against it. |
 | `release_artifacts` | list of `aab`, `apk` | `[aab]` | `aab` for Google Play, `apk` for sideloading. Both are signed with the same key. |
 | `secrets` | string | the `app` value | The folder under `~/.config/flutter-release/` that holds `android-signing.env`. |
@@ -61,7 +61,7 @@ Quick builds (`frk build`), deploys (`frk build --deploy`) and `frk run` use
 forces the release settings.
 
 | Key | Type | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `flavor` | string | `--flavor` for quick builds and runs. |
 | `entrypoint` | string | `-t` for quick builds and runs. |
 | `args` | list of strings | Extra arguments for quick builds and runs. |
@@ -72,7 +72,7 @@ forces the release settings.
 Per-app secrets never live in the repository:
 
 | Path | Holds |
-|---|---|
+| --- | --- |
 | `~/.android-keys/<app>/upload.p12` | The upload key (folder 700, file 600). |
 | `~/.config/flutter-release/<app>/android-signing.env` | Keystore path, alias and passwords (folder 700, file 600). Set `FRK_CONFIG_HOME` to move `~/.config/flutter-release`. |
 

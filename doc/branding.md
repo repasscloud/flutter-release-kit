@@ -6,7 +6,7 @@ mark followed by "frk" in midnight navy. The assets are in
 as SVG (preferred) and PNG.
 
 | File | Use |
-|---|---|
+| --- | --- |
 | `frk-tag.svg` | The mark on its own: avatars, favicons, small sizes. Works on light and dark backgrounds. |
 | `frk-logo.svg` | The mark with the wordmark, on light backgrounds. |
 | `frk-logo-dark.svg` | The same, on dark backgrounds (light wordmark). |
@@ -16,7 +16,7 @@ as SVG (preferred) and PNG.
 ## Colours
 
 | Name | Hex | Use |
-|---|---|---|
+| --- | --- | --- |
 | Mint | `#00EDBF` | The tag. |
 | Midnight navy | `#090C30` | Letters on the tag; the wordmark on light backgrounds. |
 | Mist | `#F4F6FF` | The wordmark on dark backgrounds. |
