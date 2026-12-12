@@ -933,8 +933,8 @@ frk release --abort
 ```
 
 It checks that the last commit is that release commit and that you have no
-other changes, then undoes the commit and removes `dist/vX.Y.Z/`. Run the
-release again afterwards.
+other changes, then undoes the commit and removes `dist/vX.Y.Z/`. Add
+`--dry-run` to see what it would undo first. Run the release again afterwards.
 
 "another frk release is running" means a release in this repository is still
 going: it holds a lock on `.dart_tool/frk/release.lock`. The operating system

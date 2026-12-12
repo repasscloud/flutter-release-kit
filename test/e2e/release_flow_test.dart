@@ -108,6 +108,26 @@ void main() {
     expect('${r.stderr}', contains('no interrupted release'));
   });
 
+  test('--abort --dry-run shows what it would undo and changes nothing', () {
+    s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+6\n');
+    s.git(['commit', '-qam', 'release v1.1.0']);
+    s.write('dist/v1.1.0/partial.zip', 'x');
+    final head = s.gitOut(['rev-parse', 'HEAD']);
+    final r = s.frk(['release', '--abort', '--dry-run']);
+    expect(r.exitCode, 0, reason: output(r));
+    expect('${r.stdout}', contains('Dry run: nothing changed'));
+    expect('${r.stdout}', contains('remove the incomplete dist/v1.1.0/'));
+    expect(s.gitOut(['rev-parse', 'HEAD']), head);
+    expect(s.exists('dist/v1.1.0/partial.zip'), isTrue);
+    expect(s.exists('.dart_tool/frk/release.lock'), isFalse, reason: 'a dry run takes no lock');
+  });
+
+  test('--abort rejects options that have no effect with it', () {
+    final r = s.frk(['release', '--abort', '--all']);
+    expect(r.exitCode, 2);
+    expect('${r.stderr}', contains('--all has no effect'));
+  });
+
   test('--abort refuses when other files are modified', () {
     s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+6\n');
     s.git(['commit', '-qam', 'release v1.1.0']);
