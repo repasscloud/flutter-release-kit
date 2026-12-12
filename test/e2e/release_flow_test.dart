@@ -227,6 +227,27 @@ void main() {
     expect('${r.stderr}', contains('lib/new_screen.dart'));
   });
 
+  test('a commit refused by a pre-commit hook leaves the repository as it was', () {
+    // An earlier `frk build` bump, not staged, which a release accepts.
+    expect(s.frk(['build', 'web']).exitCode, 0);
+    final statusBefore = s.gitOut(['status', '--porcelain']);
+    final hook = File(p.join(s.repo, '.git', 'hooks', 'pre-commit'))
+      ..writeAsStringSync('#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
+    Process.runSync('chmod', ['+x', hook.path]);
+
+    var r = s.frk(['release', 'v1.1.0', 'web', '--skip-checks']);
+    expect(r.exitCode, 1, reason: output(r));
+    expect(s.gitOut(['log', '-1', '--format=%s']), 'init');
+    expect(s.gitOut(['status', '--porcelain']), statusBefore, reason: 'nothing left staged');
+    expect(s.pubspecVersion(), '1.0.0+6');
+
+    // Once the hook allows it, the same release goes through.
+    hook.deleteSync();
+    r = s.frk(['release', 'v1.1.0', 'web', '--skip-checks']);
+    expect(r.exitCode, 0, reason: output(r));
+    expect(s.pubspecVersion(), '1.1.0+7');
+  });
+
   test('dry run changes nothing', () {
     final r = s.frk(['release', 'v1.1.0', 'web', '--dry-run']);
     expect(r.exitCode, 0, reason: output(r));

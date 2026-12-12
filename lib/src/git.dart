@@ -67,9 +67,30 @@ class Git {
 
   bool isIgnored(String path) => capture('git', ['check-ignore', '-q', path], workingDirectory: root).exitCode == 0;
 
+  /// Stages and commits [file]. If the commit is refused (for example by a
+  /// pre-commit hook), the index entry for [file] is put back as it was, so
+  /// nothing is left staged.
   void commitFile(String file, String message) {
+    final before = _indexEntry(file);
     _git(['add', '--', file], what: 'git add failed');
-    _git(['commit', '-q', '-m', message, '--', file], what: 'git commit failed');
+    try {
+      _git(['commit', '-q', '-m', message, '--', file], what: 'git commit failed');
+    } catch (_) {
+      if (before == null) {
+        _git(['rm', '-q', '--cached', '--', file], what: 'git rm --cached failed');
+      } else {
+        _git(['update-index', '--cacheinfo', '${before.mode},${before.sha},$file'], what: 'git update-index failed');
+      }
+      rethrow;
+    }
+  }
+
+  /// The index entry (mode and blob) for [file], or null if it isn't tracked.
+  ({String mode, String sha})? _indexEntry(String file) {
+    final line = _git(['ls-files', '-s', '--', file], what: 'git ls-files failed').trim();
+    if (line.isEmpty) return null;
+    final parts = line.split(RegExp(r'\s+'));
+    return (mode: parts[0], sha: parts[1]);
   }
 
   void annotatedTag(String tag, String message) => _git(['tag', '-a', tag, '-m', message], what: 'git tag failed');
