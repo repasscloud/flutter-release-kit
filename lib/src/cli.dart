@@ -86,7 +86,7 @@ class FrkRunner extends CommandRunner<int> {
   @override
   String get usageFooter => '\n$_targetsHelp\n'
       'Run anywhere inside an app repository that has a release.yaml.\n'
-      'Exit codes: 0 success, 1 failure, 2 bad command line, 127 missing tool, 130 interrupted.\n'
+      'Exit codes: 0 success, 1 failure, 2 bad command line, 70 internal error, 127 missing tool, 130 interrupted.\n'
       'Full guide: $guideUrl';
 
   @override

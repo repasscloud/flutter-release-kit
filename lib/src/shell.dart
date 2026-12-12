@@ -42,6 +42,10 @@ Map<String, String> childEnvironment({
 ({String executable, bool runInShell}) launchSpec(String executable, List<String> args) {
   if (!Platform.isWindows) return (executable: executable, runInShell: false);
   final resolved = _resolveWindows(executable);
+  // Not on PATH: fail like Process.start does elsewhere, so callers report
+  // exit code 127. (Through cmd.exe it would just be "exit 1".)
+  if (resolved == _notFound) throw ProcessException(executable, args, 'not found on PATH', 2);
+  // `where` itself could not run: let cmd.exe try to find it.
   if (resolved == null) return (executable: executable, runInShell: true);
   final lower = resolved.toLowerCase();
   if (lower.endsWith('.bat') || lower.endsWith('.cmd')) {
@@ -59,19 +63,20 @@ Map<String, String> childEnvironment({
 bool hasCmdMetacharacters(String arg) => RegExp(r'[&|<>^%"]').hasMatch(arg);
 
 final _windowsResolved = <String, String?>{};
+const _notFound = '';
 
 String? _resolveWindows(String executable) => _windowsResolved.putIfAbsent(executable, () {
       if (executable.contains(r'\') || executable.contains('/')) return executable;
       try {
         final r = Process.runSync('where', [executable], stdoutEncoding: utf8);
-        if (r.exitCode != 0) return null;
+        if (r.exitCode != 0) return _notFound;
         final lines = '${r.stdout}'.split(RegExp(r'\r?\n')).map((l) => l.trim()).where((l) => l.isNotEmpty);
         // `where` lists extensionless shims first; prefer something runnable.
         for (final l in lines) {
           final lower = l.toLowerCase();
           if (lower.endsWith('.exe') || lower.endsWith('.bat') || lower.endsWith('.cmd')) return l;
         }
-        return lines.isEmpty ? null : lines.first;
+        return lines.isEmpty ? _notFound : lines.first;
       } on ProcessException {
         return null;
       }

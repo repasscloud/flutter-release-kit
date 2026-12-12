@@ -3,13 +3,15 @@
 library;
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../support/harness.dart';
 
-const _password = 'correct horse battery';
+// A throwaway value made per run, with a space to prove nothing splits it.
+final _password = 'throwaway ${Random.secure().nextInt(1 << 32).toRadixString(36)}';
 
 void main() {
   late Sandbox s;

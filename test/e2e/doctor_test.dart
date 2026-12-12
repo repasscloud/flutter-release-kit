@@ -3,6 +3,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -17,7 +18,8 @@ void main() {
 void _tests() {
   late Sandbox s;
   late String keystore;
-  const password = 'test-password-123';
+  // A throwaway value made per run.
+  final password = 'throwaway-${Random.secure().nextInt(1 << 32).toRadixString(36)}';
 
   setUp(() {
     s = Sandbox()..webApp(releaseYaml: 'app: demo\ntargets: [android]\nandroid:\n  application_id: com.example.demo\n');

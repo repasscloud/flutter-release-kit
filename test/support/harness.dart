@@ -2,6 +2,7 @@
 // git repositories, with fake `flutter`, `adb` and `bundletool` scripts on PATH.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -17,8 +18,9 @@ String frkExecutable() {
   ].whereType<File>().map((f) => f.lastModifiedSync()).reduce((a, b) => a.isAfter(b) ? a : b);
   if (exe.existsSync() && exe.lastModifiedSync().isAfter(newest)) return out;
   exe.parent.createSync(recursive: true);
-  // Compile to a private name, then rename: test files run in parallel.
-  final tmp = '$out.$pid';
+  // Compile to a private name, then rename: test files run in parallel, as
+  // isolates of one process, so the name must be unique within the process.
+  final tmp = '$out.$pid.${DateTime.now().microsecondsSinceEpoch}.${Random().nextInt(1 << 30)}';
   final r = Process.runSync(Platform.resolvedExecutable, ['compile', 'exe', 'bin/frk.dart', '-o', tmp]);
   if (r.exitCode != 0) throw StateError('could not compile frk:\n${r.stdout}\n${r.stderr}');
   File(tmp).renameSync(out);

@@ -118,7 +118,9 @@ void main() {
               ],
           _ => null,
         };
-        final tool = check == null ? null : _which(check('x').first);
+        // On Windows, `bash` is usually the WSL launcher, not a POSIX shell.
+        final posixShell = shell != 'powershell';
+        final tool = check == null || (posixShell && Platform.isWindows) ? null : _which(check('x').first);
         if (check == null || tool == null) {
           markTestSkipped('${check?.call('x').first ?? shell} not installed; script generated only');
           return;
@@ -133,7 +135,7 @@ void main() {
     }
 
     test('bash completes nested commands and skips option values', () {
-      if (_which('bash') == null) return markTestSkipped('bash not installed');
+      if (Platform.isWindows || _which('bash') == null) return markTestSkipped('needs a POSIX bash');
       final script = '${frk(['completion', 'bash']).stdout}';
       final r = Process.runSync('bash', [
         '-c',
