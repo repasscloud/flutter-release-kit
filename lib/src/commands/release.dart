@@ -248,7 +248,8 @@ Future<void> _release(
     try {
       git.commitFile('pubspec.yaml', 'release $tag');
     } catch (_) {
-      // Nothing was committed (a pre-commit hook may have refused); put pubspec back.
+      // Nothing was committed (a pre-commit hook may have refused). commitFile
+      // has put the index back; put the file back too.
       File(cfg.pubspecPath).writeAsStringSync(pubspecText);
       rethrow;
     }
