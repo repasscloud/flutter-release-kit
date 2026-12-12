@@ -937,8 +937,9 @@ other changes, then undoes the commit and removes `dist/vX.Y.Z/`. Run the
 release again afterwards.
 
 "another frk release is running" means a release in this repository is still
-going (or its lock file, `.dart_tool/frk/release.lock`, belongs to a running
-process). A lock left by a process that has gone is ignored.
+going: it holds a lock on `.dart_tool/frk/release.lock`. The operating system
+drops the lock when that process ends, even if it crashed, so you never need
+to delete the file.
 
 ### 8.9 Icons are missing, or "This application cannot tree shake icons fonts"
 

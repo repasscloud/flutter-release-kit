@@ -28,7 +28,7 @@ void main() {
     expect(s.read('$dist/SHA256SUMS'), contains('demo-1.1.0+6-web.zip'));
     expect(s.read('$dist/release-record.txt'), contains('version:        1.1.0+6'));
     expect('${r.stdout}', contains('git push origin main v1.1.0'));
-    expect(s.exists('.dart_tool/frk/release.lock'), isFalse, reason: 'the lock is released');
+    expect(s.releaseLockReleased(), isTrue, reason: 'the lock is released');
   });
 
   test('the release manifest describes the artefacts without host details', () {
@@ -82,7 +82,7 @@ void main() {
     expect(s.pubspecVersion(), '1.0.0+5');
     expect(s.gitOut(['tag', '--list', 'v1.1.0']), isEmpty);
     expect(s.exists('dist/v1.1.0'), isFalse);
-    expect(s.exists('.dart_tool/frk/release.lock'), isFalse);
+    expect(s.releaseLockReleased(), isTrue);
   });
 
   test('an interrupted release that could not clean up is detected and undone with --abort', () {
@@ -124,7 +124,7 @@ void main() {
     s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+6\n');
     s.git(['commit', '-qam', 'release v1.1.0']);
     s.git(['tag', 'v1.1.0']);
-    s.write('.dart_tool/frk/release.lock', '$pid 2026-01-01T00:00:00Z\n');
+    s.holdReleaseLock();
     final r = s.frk(['release', '--abort']);
     expect(r.exitCode, 1);
     expect('${r.stderr}', contains('another frk release is running'));
@@ -132,14 +132,24 @@ void main() {
   });
 
   test('a second release while one is running is refused', () {
-    s.write('.dart_tool/frk/release.lock', '$pid 2026-01-01T00:00:00Z\n'); // this test process: alive
+    s.holdReleaseLock(record: '$pid 2026-01-01T00:00:00Z\n');
     final r = s.frk(['release', 'v1.1.0', 'web']);
     expect(r.exitCode, 1);
     expect('${r.stderr}', contains('another frk release is running'));
     expect(s.gitOut(['tag', '--list', 'v1.1.0']), isEmpty);
   });
 
-  test('a stale lock from a process that has gone is ignored', () {
+  test('a lock that names a process which has gone is not trusted while it is held', () {
+    // The file names a dead process, but someone holds the lock: that one
+    // wins. (Guessing staleness from the process ID let two releases in.)
+    s.holdReleaseLock(record: '999999 2026-01-01T00:00:00Z\n');
+    final r = s.frk(['release', 'v1.1.0', 'web']);
+    expect(r.exitCode, 1, reason: output(r));
+    expect('${r.stderr}', contains('another frk release is running'));
+    expect(s.gitOut(['tag', '--list', 'v1.1.0']), isEmpty);
+  });
+
+  test('a lock file left by a release that has gone is ignored', () {
     s.write('.dart_tool/frk/release.lock', '999999 2026-01-01T00:00:00Z\n');
     final r = s.frk(['release', 'v1.1.0', 'web']);
     expect(r.exitCode, 0, reason: output(r));

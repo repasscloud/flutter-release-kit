@@ -139,6 +139,25 @@ exit 0
   Future<Process> startFrk(List<String> args, {Map<String, String> env = const {}}) =>
       Process.start(frkExecutable(), args, workingDirectory: repo, environment: this.env(env));
 
+  /// Holds the release lock from this test process, as a release running in
+  /// another terminal would, until the test ends. [record] is what the lock
+  /// file says (it doesn't decide anything).
+  void holdReleaseLock({String? record}) {
+    final file = File(p.join(repo, '.dart_tool', 'frk', 'release.lock'));
+    file.parent.createSync(recursive: true);
+    final handle = file.openSync(mode: FileMode.write)..lockSync(FileLock.exclusive);
+    if (record != null) handle.writeStringSync(record);
+    handle.flushSync();
+    addTearDown(handle.closeSync);
+  }
+
+  /// True when the last release let go of its lock cleanly (it empties the
+  /// lock file). The operating system frees the lock itself once frk exits.
+  bool releaseLockReleased() {
+    final file = File(p.join(repo, '.dart_tool', 'frk', 'release.lock'));
+    return !file.existsSync() || file.readAsStringSync().isEmpty;
+  }
+
   String pubspecVersion() => RegExp(r'^version: (.+)$', multiLine: true).firstMatch(read('pubspec.yaml'))![1]!;
 }
 

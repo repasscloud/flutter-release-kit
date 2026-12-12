@@ -204,8 +204,9 @@ If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
 | `--abort` | Undo the version commit of a release that was killed before it could clean up. |
 | `--no-tree-shake-icons` | Keep icon fonts whole (guide 8.9). |
 
-Only one release runs at a time in a repository. The lock is
-`.dart_tool/frk/release.lock`.
+Only one release runs at a time in a repository. It holds an operating-system
+lock on `.dart_tool/frk/release.lock`, which is dropped when the process ends,
+even after a crash.
 
 ## frk verify
 

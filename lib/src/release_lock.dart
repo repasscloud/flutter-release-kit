@@ -8,54 +8,58 @@ import 'version.dart';
 
 /// Stops two `frk release` runs in the same repository at once.
 ///
-/// The lock is a file in `.dart_tool/frk/` (git-ignored in Flutter projects)
-/// holding the owner's process ID. It is created exclusively, removed when the
-/// release ends, and treated as stale when that process is no longer running.
+/// The lock is an operating-system file lock on `.dart_tool/frk/release.lock`
+/// (git-ignored in Flutter projects), held for the whole release. The system
+/// drops it when the process exits for any reason, including a crash or
+/// `kill -9`, so a lock is never stale and there is nothing to take over:
+/// two contenders can never both believe they hold it. The file only records
+/// the owner's process ID for the error message, and stays in place.
 class ReleaseLock {
-  ReleaseLock._(this._file);
-  final File _file;
+  ReleaseLock._(this._handle);
+  final RandomAccessFile _handle;
 
   static String pathFor(String root) => p.join(root, '.dart_tool', 'frk', 'release.lock');
 
   static ReleaseLock acquire(String root) {
     final file = File(pathFor(root));
     file.parent.createSync(recursive: true);
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        file.createSync(exclusive: true);
-        file.writeAsStringSync('$pid ${DateTime.now().toUtc().toIso8601String()}\n');
-        return ReleaseLock._(file);
-      } on FileSystemException {
-        final owner = _ownerPid(file);
-        if (owner != null && !_isRunning(owner)) {
-          file.deleteSync();
-          continue; // stale: the process that made it has gone
-        }
-        throw FrkException('another frk release is running in this repository'
-            '${owner == null ? '' : ' (process $owner)'}. If it is not, delete ${file.path}');
-      }
+    // Append mode: opening must not truncate the record of a running owner.
+    final handle = file.openSync(mode: FileMode.append);
+    try {
+      handle.lockSync(FileLock.exclusive);
+    } on FileSystemException {
+      handle.closeSync();
+      final owner = _ownerPid(file);
+      throw FrkException('another frk release is running in this repository'
+          '${owner == null ? '' : ' (process $owner)'}. Wait for it to finish.');
     }
-    throw FrkException('could not create ${file.path}');
+    handle
+      ..truncateSync(0)
+      ..setPositionSync(0)
+      ..writeStringSync('$pid ${DateTime.now().toUtc().toIso8601String()}\n')
+      ..flushSync();
+    return ReleaseLock._(handle);
   }
 
+  /// Releases the lock. The file is emptied but not deleted: deleting it could
+  /// let one waiting process lock the old file while another creates a new
+  /// one.
   void release() {
-    if (_file.existsSync()) _file.deleteSync();
+    try {
+      _handle
+        ..truncateSync(0)
+        ..unlockSync();
+    } finally {
+      _handle.closeSync();
+    }
   }
 
   static int? _ownerPid(File file) {
     try {
       return int.tryParse(file.readAsStringSync().split(' ').first.trim());
     } on FileSystemException {
-      return null;
+      return null; // Windows doesn't let other processes read a locked file.
     }
-  }
-
-  static bool _isRunning(int owner) {
-    if (Platform.isWindows) {
-      final r = capture('tasklist', ['/FI', 'PID eq $owner', '/NH']);
-      return r.exitCode != 0 || '${r.stdout}'.contains(' $owner ');
-    }
-    return capture('kill', ['-0', '$owner']).exitCode == 0;
   }
 }
 
