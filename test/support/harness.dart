@@ -2,29 +2,51 @@
 // git repositories, with fake `flutter`, `adb` and `bundletool` scripts on PATH.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// frk compiled to a native executable once per test run (so signals reach
-/// frk itself, and runs are fast). Rebuilt when any source file is newer.
+/// frk compiled to a native executable (so signals reach frk itself, and runs
+/// are fast), once per version of the source.
+///
+/// Test files run in parallel, and a compiled Dart executable re-reads its own
+/// file as it starts, so a binary must never be replaced while it may be
+/// running. Each build therefore goes to a folder named after a hash of the
+/// source, and is published by renaming a private folder into place: the
+/// rename fails if another test won the race, and that build is used instead.
 String frkExecutable() {
-  final out = p.absolute('.dart_tool', 'frk-test', Platform.isWindows ? 'frk.exe' : 'frk');
-  final exe = File(out);
-  final newest = [
+  final sources = [
     ...Directory('lib').listSync(recursive: true),
     ...Directory('bin').listSync(recursive: true),
-  ].whereType<File>().map((f) => f.lastModifiedSync()).reduce((a, b) => a.isAfter(b) ? a : b);
-  if (exe.existsSync() && exe.lastModifiedSync().isAfter(newest)) return out;
-  exe.parent.createSync(recursive: true);
-  // Compile to a private name, then rename: test files run in parallel, as
-  // isolates of one process, so the name must be unique within the process.
-  final tmp = '$out.$pid.${DateTime.now().microsecondsSinceEpoch}.${Random().nextInt(1 << 30)}';
-  final r = Process.runSync(Platform.resolvedExecutable, ['compile', 'exe', 'bin/frk.dart', '-o', tmp]);
-  if (r.exitCode != 0) throw StateError('could not compile frk:\n${r.stdout}\n${r.stderr}');
-  File(tmp).renameSync(out);
-  return out;
+  ].whereType<File>().toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  final hash = sha256
+      .convert([
+        for (final f in sources) ...[...utf8.encode(f.path), 0, ...f.readAsBytesSync(), 0],
+      ])
+      .toString()
+      .substring(0, 16);
+  final name = Platform.isWindows ? 'frk.exe' : 'frk';
+  final base = p.absolute('.dart_tool', 'frk-test');
+  final dir = p.join(base, hash);
+  final exe = p.join(dir, name);
+  if (File(exe).existsSync()) return exe;
+  Directory(base).createSync(recursive: true);
+  final tmp = Directory(base).createTempSync('build-');
+  try {
+    final r =
+        Process.runSync(Platform.resolvedExecutable, ['compile', 'exe', 'bin/frk.dart', '-o', p.join(tmp.path, name)]);
+    if (r.exitCode != 0) throw StateError('could not compile frk:\n${r.stdout}\n${r.stderr}');
+    try {
+      tmp.renameSync(dir);
+    } on FileSystemException {
+      if (!File(exe).existsSync()) rethrow; // Another test published the same build first.
+    }
+  } finally {
+    if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+  }
+  return exe;
 }
 
 /// A temporary folder with an app repository, a fake-tools folder and a
