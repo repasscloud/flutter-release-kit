@@ -64,7 +64,7 @@ For Android, frk also opens the signing key before building, and checks every
 ## Why frk
 
 | Without frk | With frk |
-|---|---|
+| --- | --- |
 | A different release script, or none, in every repository | The same commands and rules in every app |
 | Build numbers bumped by hand; Play rejects a reused one | Build numbers go up on every build; versions must beat the last tag |
 | `key.properties` and passwords inside the project folder | One key per app, outside the repository, permissions checked |
@@ -139,7 +139,7 @@ before the commit changes nothing. The guide explains
 ## Commands
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `frk init` | Create `release.yaml` for this app (`--gradle`: print the signing snippet) |
 | `frk doctor` | Check tools, config, the signing key, certificate expiry and permissions |
 | `frk keys init android` | Create a per-app upload key and its private settings file |
@@ -164,7 +164,7 @@ covers every option, the JSON shapes and the exit codes.
 What each **target** produces:
 
 | Target | Quick build / deploy | Release |
-|---|---|---|
+| --- | --- | --- |
 | android | ✓ | ✓ signed `.aab` (Google Play) and/or `.apk`, verified |
 | web | ✓ | ✓ `.zip` of `build/web` |
 | linux | ✓ | ✓ `.tar.gz` |
@@ -175,7 +175,7 @@ What each **target** produces:
 Where frk **runs** (the host):
 
 | Host | frk itself | Can build |
-|---|---|---|
+| --- | --- | --- |
 | macOS | ✓ tested in CI | android, web, ios, macos |
 | Linux | ✓ tested in CI | android, web, linux |
 | Windows | ✓ unit and CLI tests in CI; release flow not yet tested end to end | android, web, windows |

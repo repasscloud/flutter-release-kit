@@ -31,7 +31,7 @@ version: 1.4.0+27
 ```
 
 | | Version name `1.4.0` | Build number `27` |
-|---|---|---|
+| --- | --- | --- |
 | Who sees it | Users, in the store and in Settings | Stores and the OS only |
 | Who changes it | **You**, when you release: `frk release v1.4.0 ...` | **frk**, automatically. It goes up by 1 on every `frk build` and every `frk release` |
 | Rule | Must be higher than the last release (frk enforces this) | Must never repeat or go down. Google Play rejects a build number it has already received, **even on a test track** |
@@ -63,7 +63,7 @@ Android apps are signed. Three different keys are involved, and confusing them
 is the most common release problem.
 
 | Key | Where it lives | Used for |
-|---|---|---|
+| --- | --- | --- |
 | **Debug key** | `~/.android/debug.keystore`, created automatically by the Android SDK | `flutter run`, `frk run`, `frk build`. Never for anything you give to users. frk refuses to release a debug-signed build |
 | **Upload key** | `~/.android-keys/<app>/upload.p12` (yours) | `frk release` signs the `.aab` with it, which proves to Google the upload came from you |
 | **App signing key** | Held by Google (Play App Signing) | Google re-signs your app with it before sending it to phones |
@@ -112,7 +112,7 @@ Every app uses the same layout:
 Flutter can't cross-compile desktop or Apple apps:
 
 | Target | Can be built on |
-|---|---|
+| --- | --- |
 | android | macOS, Windows, Linux |
 | web | macOS, Windows, Linux |
 | ios, macos | macOS only (needs Xcode) |
@@ -129,7 +129,7 @@ So on your Mac, `frk release vX.Y.Z --all` can't include windows or linux.
 ### Quick build compared with release
 
 | | `frk build` / `frk run` | `frk release` |
-|---|---|---|
+| --- | --- | --- |
 | Purpose | Testing on your own devices | Store or public builds |
 | Signing | Debug key | Your upload or release key, verified |
 | Build number | Goes up (left uncommitted) | Goes up (committed) |
@@ -261,7 +261,7 @@ frk init
 It writes `release.yaml` from what's in the app:
 
 | `release.yaml` setting | Where `frk init` gets it |
-|---|---|
+| --- | --- |
 | `app:` | The pubspec name, with `_` turned into `-` |
 | `targets:` | The platform folders that exist (`android/`, `ios/`, `macos/`, `windows/`, `linux/`, `web/`) |
 | `android.application_id:` | `applicationId` in `android/app/build.gradle(.kts)` |
@@ -550,7 +550,7 @@ frk release v1.4.0 --all --skip-unavailable      # every target this machine can
 Other options:
 
 | Option | Effect |
-|---|---|
+| --- | --- |
 | `--dry-run` | Run the checks only; change nothing |
 | `--skip-checks` | Don't run `flutter analyze` and `flutter test` (when you've just run them) |
 | `--skip-unavailable` | With `--all`, leave out targets this machine can't build, and list them |
@@ -703,7 +703,7 @@ frk install v1.0.0 "Pixel 9"         # the exact .aab, signed with your upload k
 ### 5.6 Artifacts for each target
 
 | Target | Release output in `dist/vX.Y.Z/` |
-|---|---|
+| --- | --- |
 | android (`aab`) | `<app>-X.Y.Z+N.aab`, which goes to Google Play |
 | android (`apk`) | `<app>-X.Y.Z+N.apk`, signed with the same key, for direct download |
 | web | `<app>-X.Y.Z+N-web.zip`, the contents of `build/web`; upload it to your web host |

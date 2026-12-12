@@ -21,7 +21,7 @@ it in the current folder or a parent.
 ## Global options
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `-h`, `--help` | Print help. Works after any command: `frk release --help`. |
 | `--version` | Print the frk version. |
 | `-C`, `--directory <path>` | Run as if frk was started in `<path>`. |
@@ -35,7 +35,7 @@ it in the current folder or a parent.
 ## Exit codes
 
 | Code | Meaning |
-|---|---|
+| --- | --- |
 | 0 | Success. |
 | 1 | The command failed. The message says why and what to do. |
 | 2 | The command line was wrong (unknown command or option, missing argument). |
@@ -57,7 +57,7 @@ folders, its Android application ID and its changelog style. It also adds
 `/dist/` to `.gitignore`. frk refuses to overwrite an existing `release.yaml`.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--dry-run` | Print the `release.yaml` that would be written, and change nothing. |
 | `--gradle` | Print the Android signing snippet instead. |
 | `--groovy` / `--no-groovy` | With `--gradle`: print the Groovy (`build.gradle`) or Kotlin (`build.gradle.kts`) snippet. Default: whichever the app uses. |
@@ -80,7 +80,7 @@ Checks:
 It exits with 1 if anything needs fixing.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--fix` | Make secret folders 700 and files 600. |
 | `--json` | Print the checks as JSON ([shape](#doctor---json)). |
 
@@ -147,7 +147,7 @@ frk starts it first. Without a device, it lists them. Arguments after `--` go
 to `flutter run` unchanged.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--release` | Release mode (not on iOS simulators). |
 | `--profile` | Profile mode. |
 | `--prod` | Use the release flavour, entrypoint and arguments instead of `dev:`. |
@@ -163,7 +163,7 @@ A quick build for testing. Android builds are signed with the debug key. Before
 building, frk raises the build number in `pubspec.yaml`, but doesn't commit it.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--deploy <device>` | Build, install and launch on this device. |
 | `--debug` | Debug mode (default: release mode, debug-signed). |
 | `--prod` | Use the release flavour, entrypoint and arguments instead of `dev:`. |
@@ -195,7 +195,7 @@ If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
 `patch`, `minor` and `major` pick the next version after the last `vX.Y.Z` tag.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--all` | Every target in `release.yaml`. |
 | `--dry-run` | Run every check; change nothing. |
 | `--skip-checks` | Skip `flutter analyze` and `flutter test`. |
@@ -237,7 +237,7 @@ the way Google Play installs it. It needs `bundletool` on `PATH` or
 `BUNDLETOOL_JAR`.
 
 | Option | Meaning |
-|---|---|
+| --- | --- |
 | `--apk` | Install the release `.apk` (with adb) when both exist. |
 | `--force` | Allow an older build than the one installed. |
 | `--launch` | Start the app afterwards. |
@@ -342,7 +342,7 @@ holds no secrets, host names or absolute paths.
 ## Environment variables
 
 | Variable | Used for |
-|---|---|
+| --- | --- |
 | `FRK_FLUTTER` | The `flutter` executable to use. Otherwise frk uses the project's FVM SDK (`.fvmrc`), then `flutter` on `PATH`. |
 | `FRK_CONFIG_HOME` | Where per-app settings live (default `~/.config/flutter-release`). |
 | `BUNDLETOOL_JAR` | bundletool's jar, for `frk install`, when `bundletool` isn't on `PATH`. |
