@@ -1,4 +1,4 @@
-# flutter_release_kit (`frk`)
+# Flutter Release Kit (`frk`)
 
 [![pub package](https://img.shields.io/pub/v/flutter_release_kit.svg)](https://pub.dev/packages/flutter_release_kit)
 
