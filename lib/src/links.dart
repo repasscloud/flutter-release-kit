@@ -4,4 +4,4 @@ const guideUrl = 'https://github.com/repasscloud/flutter-release-kit/blob/main/d
 
 String guidePart(int part) => '$guideUrl (part $part)';
 
-const packageVersion = '0.1.0';
+const packageVersion = '0.2.0';

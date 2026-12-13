@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - Unreleased
 
 Every 0.1.0 command and flag still works the same way.
 
@@ -61,6 +61,20 @@ Every 0.1.0 command and flag still works the same way.
   `.bat` and `.cmd` scripts. It refuses arguments that `cmd.exe` would
   misread.
 - keytool output is read in English, whatever the system language.
+
+### Documentation
+
+- A new README, plus new reference pages:
+  - `doc/commands.md`: every option, the JSON shapes and the exit codes;
+  - `doc/configuration.md`;
+  - `doc/ci.md`;
+  - `doc/architecture.md`;
+  - `doc/branding.md`.
+- The guide covers `frk verify`, `frk install`, `--abort`, Groovy build files
+  and missing icons.
+- Added `CONTRIBUTING.md` and `SECURITY.md`.
+- Links in the guide work on pub.dev.
+- The published package no longer includes the logo images.
 
 ### Fixed
 
