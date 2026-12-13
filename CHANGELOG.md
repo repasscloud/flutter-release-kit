@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-13
 
 Every 0.1.0 command and flag still works the same way.
 
@@ -90,6 +90,9 @@ Every 0.1.0 command and flag still works the same way.
   password files (exit 130).
 - `frk verify` fails when the release folder holds another release's files,
   even if their checksums agree.
+- When a pre-commit hook refused the release commit, `pubspec.yaml` was left
+  changed and staged, so the next attempt failed its clean-tree check. frk now
+  puts the file and the index back as they were.
 
 ## [0.1.0] - 2026-11-30
 
