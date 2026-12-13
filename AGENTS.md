@@ -25,5 +25,5 @@ dart analyze --fatal-infos
 dart test
 ```
 
-Update `CHANGELOG.md` under `## [Unreleased]`, the command help, and `doc/` for
+Update `CHANGELOG.md` under the next version's `## [X.Y.Z] - Unreleased` heading, the command help, and `doc/` for
 any user-visible change. Every fixed bug gets a regression test.

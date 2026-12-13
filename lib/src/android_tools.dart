@@ -8,7 +8,7 @@ import 'shell.dart';
 import 'zip.dart';
 
 class Certificate {
-  Certificate(this.owner, this.sha256);
+  Certificate(this.owner, this.sha256, {this.validUntil});
 
   /// Distinguished name, e.g. `CN=Example Pty Ltd, O=Example, C=AU`.
   final String owner;
@@ -16,16 +16,35 @@ class Certificate {
   /// Upper-case hex without colons.
   final String sha256;
 
+  /// End of the certificate's validity (to the day; the time zone is ignored),
+  /// or null when it couldn't be read.
+  final DateTime? validUntil;
+
   bool get isDebug => owner.contains('CN=Android Debug');
 
   String get prettySha256 => [for (var i = 0; i < sha256.length; i += 2) sha256.substring(i, i + 2)].join(':');
 }
 
-Certificate? _parseKeytool(String output) {
+/// keytool's output follows the JVM locale; these options make it English so
+/// it can be parsed.
+const _keytoolLocale = ['-J-Duser.language=en', '-J-Duser.country=US'];
+
+Certificate? parseKeytool(String output) {
   final owner = RegExp(r'^Owner: (.+)$', multiLine: true).firstMatch(output)?[1]?.trim();
   final sha = RegExp(r'^\s*SHA256: ([0-9A-Fa-f:]+)', multiLine: true).firstMatch(output)?[1];
   if (owner == null || sha == null) return null;
-  return Certificate(owner, normaliseFingerprint(sha));
+  return Certificate(owner, normaliseFingerprint(sha), validUntil: parseKeytoolUntil(output));
+}
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// The first `until:` date in keytool output (`... until: Wed Mar 12 10:00:00 AEDT 2053`).
+DateTime? parseKeytoolUntil(String output) {
+  final m = RegExp(r'until: \w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) \S+ (\d{4})').firstMatch(output);
+  if (m == null) return null;
+  final month = _months.indexOf(m[1]!) + 1;
+  if (month == 0) return null;
+  return DateTime.utc(int.parse(m[6]!), month, int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!));
 }
 
 /// Opens the key in the keystore with the stored password. Fails fast on a
@@ -33,19 +52,29 @@ Certificate? _parseKeytool(String output) {
 Certificate readSigningKey(AndroidSigning signing) {
   final out = captureOrThrow(
     'keytool',
-    ['-list', '-v', '-keystore', signing.keystore, '-alias', signing.keyAlias, '-storepass:env', 'FRK_KEYTOOL_PASS'],
+    [
+      ..._keytoolLocale,
+      '-list',
+      '-v',
+      '-keystore',
+      signing.keystore,
+      '-alias',
+      signing.keyAlias,
+      '-storepass:env',
+      'FRK_KEYTOOL_PASS'
+    ],
     what: "keytool could not open alias '${signing.keyAlias}' in ${signing.keystore} "
         '(wrong password or alias?)',
     environment: childEnvironment(extra: {'FRK_KEYTOOL_PASS': signing.storePassword}),
   );
-  return _parseKeytool(out) ?? (throw FrkException('could not read the certificate from keytool output'));
+  return parseKeytool(out) ?? (throw FrkException('could not read the certificate from keytool output'));
 }
 
 /// Signer of an .aab (jar signature).
 Certificate bundleSigner(String aab) {
-  final out =
-      captureOrThrow('keytool', ['-printcert', '-jarfile', aab], what: 'keytool could not read the signature of $aab');
-  return _parseKeytool(out) ?? (throw FrkException('$aab does not look signed'));
+  final out = captureOrThrow('keytool', [..._keytoolLocale, '-printcert', '-jarfile', aab],
+      what: 'keytool could not read the signature of $aab');
+  return parseKeytool(out) ?? (throw FrkException('$aab does not look signed'));
 }
 
 String? androidSdk() {

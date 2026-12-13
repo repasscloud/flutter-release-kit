@@ -7,8 +7,8 @@ import '../config.dart';
 import '../links.dart';
 import '../shell.dart';
 
-/// The Gradle snippet, also shipped as templates/android-signing.gradle.kts
-/// (a test keeps the two identical).
+/// The Gradle snippet for Kotlin build files, also shipped as
+/// templates/android-signing.gradle.kts (a test keeps the two identical).
 const gradleSnippet = r'''// ---------------------------------------------------------------------------
 // frk release signing – paste into android/app/build.gradle.kts.
 // Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md (part 3)
@@ -58,6 +58,64 @@ fun frkSigningValue(name: String): String =
 //    }
 ''';
 
+/// The same snippet for Groovy build files (`android/app/build.gradle`), also
+/// shipped as templates/android-signing.gradle.
+const gradleSnippetGroovy = r'''// ---------------------------------------------------------------------------
+// frk release signing – paste into android/app/build.gradle (Groovy).
+// Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md (part 3)
+//
+// Release signing is opt-in: only `frk release` sets FRK_RELEASE_SIGNING=1 and
+// the FRK_ANDROID_* variables (read from ~/.config/flutter-release/<app>/
+// android-signing.env, which is never inside the repository). Every other build
+// – flutter run, flutter build, frk build, Android Studio – uses the debug key.
+// If FRK_RELEASE_SIGNING=1 is set but a value is missing, the build FAILS
+// instead of quietly signing with the debug key.
+// ---------------------------------------------------------------------------
+
+// (1) Put this ABOVE the `android {` block:
+def frkReleaseSigning = System.getenv("FRK_RELEASE_SIGNING") == "1"
+def frkSigningValue = { String name ->
+    def value = System.getenv(name)
+    if (value == null || value.trim().isEmpty()) {
+        throw new GradleException("FRK_RELEASE_SIGNING=1 but " + name + " is not set. Release with `frk release`.")
+    }
+    return value
+}
+
+// (2) Put this INSIDE the existing `android { ... }` block (do not add a second
+//     android block), replacing any signingConfigs/buildTypes signing lines:
+//
+//    signingConfigs {
+//        if (frkReleaseSigning) {
+//            release {
+//                storeFile file(frkSigningValue("FRK_ANDROID_KEYSTORE"))
+//                storePassword frkSigningValue("FRK_ANDROID_STORE_PASSWORD")
+//                keyAlias frkSigningValue("FRK_ANDROID_KEY_ALIAS")
+//                keyPassword frkSigningValue("FRK_ANDROID_KEY_PASSWORD")
+//            }
+//        }
+//    }
+//
+//    buildTypes {
+//        release {
+//            signingConfig frkReleaseSigning ? signingConfigs.release : signingConfigs.debug
+//        }
+//    }
+//
+// (3) Apps with product flavors: set the signing config on the flavor that ships
+//     instead of on buildTypes.release, e.g.
+//
+//    productFlavors {
+//        production {
+//            dimension "environment"
+//            signingConfig frkReleaseSigning ? signingConfigs.release : signingConfigs.debug
+//        }
+//    }
+''';
+
+/// URL of the JSON Schema for release.yaml, for editors (yaml-language-server).
+const schemaUrl = 'https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/schema/release.schema.json';
+
 /// Builds a release.yaml for the app in [root] from what is on disk.
 String releaseYamlFor({
   required String app,
@@ -66,6 +124,7 @@ String releaseYamlFor({
   required bool changelogSections,
 }) {
   final buf = StringBuffer()
+    ..writeln('# yaml-language-server: \$schema=$schemaUrl')
     ..writeln('# release.yaml – read by frk (flutter_release_kit). Commit this file; it holds no secrets.')
     ..writeln('# Guide: $guideUrl')
     ..writeln()
@@ -113,10 +172,20 @@ String releaseYamlFor({
   return buf.toString();
 }
 
+/// The Gradle snippet for the app in the current folder: Groovy when the app
+/// only has `android/app/build.gradle`, otherwise Kotlin. [groovy] forces one.
+String gradleSnippetFor({bool? groovy}) {
+  final useGroovy = groovy ??
+      (!File(p.join('android', 'app', 'build.gradle.kts')).existsSync() &&
+          File(p.join('android', 'app', 'build.gradle')).existsSync());
+  return useGroovy ? gradleSnippetGroovy : gradleSnippet;
+}
+
 /// `frk init`: writes release.yaml, adds /dist/ to .gitignore, prints next steps.
-void init({required bool gradleOnly}) {
+/// With [dryRun] it prints the release.yaml it would write and changes nothing.
+void init({required bool gradleOnly, bool? groovy, bool dryRun = false}) {
   if (gradleOnly) {
-    stdout.write(gradleSnippet);
+    stdout.write(gradleSnippetFor(groovy: groovy));
     return;
   }
   final root = Directory.current.path;
@@ -125,7 +194,7 @@ void init({required bool gradleOnly}) {
     throw FrkException('run `frk init` in the root of a Flutter app (no pubspec.yaml here).');
   }
   final target = File(p.join(root, configFileName));
-  if (target.existsSync()) throw FrkException('$configFileName already exists; edit it instead.');
+  if (!dryRun && target.existsSync()) throw FrkException('$configFileName already exists; edit it instead.');
 
   final name = '${(loadYaml(pubspec.readAsStringSync()) as YamlMap)['name']}';
   final app = name.replaceAll('_', '-').toLowerCase();
@@ -148,6 +217,10 @@ void init({required bool gradleOnly}) {
 
   final text = releaseYamlFor(app: app, targets: targets, applicationId: applicationId, changelogSections: sections);
   parseConfig(text, root: root); // never write a file frk itself would reject
+  if (dryRun) {
+    stdout.write(text);
+    return;
+  }
   target.writeAsStringSync(text);
   info('Created $configFileName (app: $app, targets: ${targets.map((t) => t.name).join(', ')}).');
 

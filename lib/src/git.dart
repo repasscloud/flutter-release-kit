@@ -21,8 +21,22 @@ class Git {
           .map((l) => l.substring(3).trim())
           .toList();
 
-  bool get hasUntrackedFiles =>
-      _git(['status', '--porcelain'], what: 'git status failed').split('\n').any((l) => l.startsWith('??'));
+  /// Untracked files that are not ignored, relative to [root].
+  List<String> untrackedFiles() => _git(['ls-files', '--others', '--exclude-standard'], what: 'git ls-files failed')
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+
+  /// The subject line of the HEAD commit.
+  String get headSubject => _git(['log', '-1', '--format=%s'], what: 'could not read the last commit').trim();
+
+  /// Tags that point at HEAD.
+  List<String> tagsAtHead() => _git(['tag', '--points-at', 'HEAD'], what: 'could not list tags')
+      .split('\n')
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .toList();
 
   /// True when the only uncommitted change in [file] is its `version:` line
   /// (what `frk build` leaves behind).
@@ -53,9 +67,30 @@ class Git {
 
   bool isIgnored(String path) => capture('git', ['check-ignore', '-q', path], workingDirectory: root).exitCode == 0;
 
+  /// Stages and commits [file]. If the commit is refused (for example by a
+  /// pre-commit hook), the index entry for [file] is put back as it was, so
+  /// nothing is left staged.
   void commitFile(String file, String message) {
+    final before = _indexEntry(file);
     _git(['add', '--', file], what: 'git add failed');
-    _git(['commit', '-q', '-m', message, '--', file], what: 'git commit failed');
+    try {
+      _git(['commit', '-q', '-m', message, '--', file], what: 'git commit failed');
+    } catch (_) {
+      if (before == null) {
+        _git(['rm', '-q', '--cached', '--', file], what: 'git rm --cached failed');
+      } else {
+        _git(['update-index', '--cacheinfo', '${before.mode},${before.sha},$file'], what: 'git update-index failed');
+      }
+      rethrow;
+    }
+  }
+
+  /// The index entry (mode and blob) for [file], or null if it isn't tracked.
+  ({String mode, String sha})? _indexEntry(String file) {
+    final line = _git(['ls-files', '-s', '--', file], what: 'git ls-files failed').trim();
+    if (line.isEmpty) return null;
+    final parts = line.split(RegExp(r'\s+'));
+    return (mode: parts[0], sha: parts[1]);
   }
 
   void annotatedTag(String tag, String message) => _git(['tag', '-a', tag, '-m', message], what: 'git tag failed');

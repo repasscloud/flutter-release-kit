@@ -9,4 +9,4 @@ script-*.sh
 assets/
 AGENTS.md
 CLAUDE.md
-doc/IMPLEMENTATION_TRACKER.md
+closed-issues.md

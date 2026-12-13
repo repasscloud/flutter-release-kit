@@ -4,6 +4,93 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - Unreleased
+
+Every 0.1.0 command and flag still works the same way.
+
+### Added
+
+- `frk install vX.Y.Z[+N] <device>` installs the exact release bundle on an
+  Android device through bundletool, signed with the upload key. It refuses a
+  downgrade unless `--force` is given. `--apk` installs the release APK with
+  adb, and `--launch` starts the app afterwards. Passwords reach bundletool
+  only through private temporary files, never on a command line.
+- `frk verify [vX.Y.Z]` re-checks a release folder before you upload it:
+  - checksums;
+  - files missing from `SHA256SUMS`;
+  - the manifest;
+  - the Android signer and application ID.
+- `dist/vX.Y.Z/release-manifest.json` is a machine-readable record of each
+  release (schema version 1). It holds no secrets, host names or absolute
+  paths.
+- `frk release patch|minor|major <targets>` picks the next version after the
+  last tag.
+- `frk release --abort` safely undoes a release that was interrupted before it
+  could clean up.
+- `frk changelog vX.Y.Z` prints one version's notes.
+- `frk completion bash|zsh|fish|powershell` prints a shell completion script.
+- `--help` on every command, `frk help <command>`, and "did you mean"
+  suggestions for mistyped commands.
+- Global options: `-C/--directory <path>` and `--[no-]color`. Colour is off
+  when output is not a terminal or `NO_COLOR` is set.
+- `--json` for `frk version`, `frk devices` and `frk doctor`.
+- `--no-tree-shake-icons` for `frk build`, `frk release` and `frk run`, for
+  apps that build icon names at run time (#1).
+- `frk init --dry-run` prints the `release.yaml` it would write.
+  Generated files point editors at the new JSON Schema,
+  `schema/release.schema.json`, for completion and validation.
+- Groovy `android/app/build.gradle` support: `frk init --gradle` prints a Groovy
+  snippet for those apps, and `frk doctor` checks for it.
+- `frk doctor` warns when the upload certificate expires within 180 days, and
+  fails once it has expired.
+- frk uses the project's FVM-pinned Flutter (`.fvmrc`) when there is one, or
+  the `FRK_FLUTTER` environment variable when set.
+
+### Changed
+
+- `frk release` names the untracked files that will be built but are not part
+  of the release commit.
+- Documented exit codes:
+  - 0 success;
+  - 1 failure;
+  - 2 usage error;
+  - 70 internal error;
+  - 127 required tool not found;
+  - 130 interrupted.
+- On Windows, frk runs tools directly instead of through `cmd.exe`, except for
+  `.bat` and `.cmd` scripts. It refuses arguments that `cmd.exe` would
+  misread.
+- keytool output is read in English, whatever the system language.
+
+### Documentation
+
+- A new README, plus new reference pages:
+  - `doc/commands.md`: every option, the JSON shapes and the exit codes;
+  - `doc/configuration.md`;
+  - `doc/ci.md`;
+  - `doc/architecture.md`;
+  - `doc/branding.md`.
+- The guide covers `frk verify`, `frk install`, `--abort`, Groovy build files
+  and missing icons.
+- Added `CONTRIBUTING.md` and `SECURITY.md`.
+- Links in the guide work on pub.dev.
+- The published package no longer includes the logo images.
+
+### Fixed
+
+- A missing tool (such as `flutter`, `zip` or a `pre` command) printed a stack
+  trace. It is now a clear error with exit code 127.
+- `frk <command> --help` was rejected as an unknown option.
+- Pressing Ctrl-C (or a SIGTERM) during a release left the version commit
+  behind. frk now undoes it before exiting. A second `frk release` while one is
+  running is refused.
+- `frk doctor` reported a missing signing snippet for apps that use a Groovy
+  `build.gradle`.
+- `frk install`: Ctrl-C while bundletool runs still deletes the temporary
+  password files (exit 130).
+- `frk verify` fails when the release folder holds another release's files,
+  even if their checksums agree.
+
 ## [0.1.0] - 2026-11-30
 
 First public release.

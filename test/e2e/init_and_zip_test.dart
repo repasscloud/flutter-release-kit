@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_release_kit/src/commands/init.dart';
 import 'package:flutter_release_kit/src/config.dart';
 import 'package:flutter_release_kit/src/links.dart';
+import 'package:flutter_release_kit/src/shell.dart';
 import 'package:flutter_release_kit/src/zip.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -11,8 +12,10 @@ import 'package:test/test.dart';
 final _frk = p.absolute('bin/frk.dart');
 
 void main() {
-  test('templates/android-signing.gradle.kts matches `frk init --gradle`', () {
+  test('the Gradle templates match the snippets frk prints', () {
     expect(File('templates/android-signing.gradle.kts').readAsStringSync(), gradleSnippet,
+        reason: 'run: dart run tool/write_templates.dart');
+    expect(File('templates/android-signing.gradle').readAsStringSync(), gradleSnippetGroovy,
         reason: 'run: dart run tool/write_templates.dart');
   });
 
@@ -78,10 +81,34 @@ void main() {
       expect(File(p.join(dir.path, 'release.yaml')).readAsStringSync(), 'keep');
     });
 
-    test('--gradle prints the snippet', () {
-      final r = run(['init', '--gradle']);
+    test('--gradle prints the snippet for the build file the app uses', () {
+      var r = run(['init', '--gradle']);
       expect(r.exitCode, 0);
       expect('${r.stdout}', gradleSnippet);
+      r = run(['init', '--gradle', '--groovy']);
+      expect('${r.stdout}', gradleSnippetGroovy);
+      File(p.join(dir.path, 'android/app/build.gradle.kts')).renameSync(p.join(dir.path, 'android/app/build.gradle'));
+      r = run(['init', '--gradle']);
+      expect('${r.stdout}', gradleSnippetGroovy);
+      r = run(['init', '--gradle', '--no-groovy']);
+      expect('${r.stdout}', gradleSnippet);
+    });
+
+    test('--dry-run prints release.yaml and writes nothing', () {
+      final r = run(['init', '--dry-run']);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      expect('${r.stdout}', startsWith('# yaml-language-server: \$schema=$schemaUrl'));
+      expect(parseConfig('${r.stdout}', root: dir.path).app, 'my-cool-app');
+      expect(File(p.join(dir.path, 'release.yaml')).existsSync(), isFalse);
+      expect(File(p.join(dir.path, '.gitignore')).readAsStringSync(), 'build/');
+    });
+
+    test('detects the application ID in a Groovy build.gradle', () {
+      File(p.join(dir.path, 'android/app/build.gradle.kts')).deleteSync();
+      File(p.join(dir.path, 'android/app/build.gradle'))
+          .writeAsStringSync("android {\n  defaultConfig {\n    applicationId 'com.example.groovy'\n  }\n}\n");
+      final r = run(['init', '--dry-run']);
+      expect(parseConfig('${r.stdout}', root: dir.path).android!.applicationId, 'com.example.groovy');
     });
   });
 
@@ -91,7 +118,7 @@ void main() {
     tearDown(() => dir.deleteSync(recursive: true));
 
     test('reads deflated and stored entries', () {
-      if (!_hasZip()) {
+      if (which('zip') == null) {
         markTestSkipped('zip not installed');
         return;
       }
@@ -108,12 +135,4 @@ void main() {
       expect(readZipEntry(archive, 'missing'), isNull);
     });
   });
-}
-
-bool _hasZip() {
-  try {
-    return Process.runSync(Platform.isWindows ? 'where' : 'which', ['zip']).exitCode == 0;
-  } on ProcessException {
-    return false;
-  }
 }

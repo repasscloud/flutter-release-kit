@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'config.dart';
+import 'flutter_sdk.dart';
 import 'shell.dart';
 
 class Device {
@@ -25,7 +26,7 @@ Target? _platformOf(String targetPlatform) {
 
 /// Devices Flutter can run on right now (phones, booted simulators, desktop, browsers).
 List<Device> runningDevices() {
-  final r = capture('flutter', ['devices', '--machine']);
+  final r = capture(flutterExecutable(), ['devices', '--machine']);
   if (r.exitCode != 0) throw FrkException('`flutter devices` failed:\n${r.stderr}');
   final out = '${r.stdout}';
   final start = out.indexOf('[');
@@ -47,7 +48,7 @@ class Emulator {
 
 /// Emulators `flutter emulators --launch` can start (Android AVDs, iOS generic).
 List<Emulator> launchableEmulators() {
-  final r = capture('flutter', ['emulators']);
+  final r = capture(flutterExecutable(), ['emulators']);
   if (r.exitCode != 0) return [];
   final result = <Emulator>[];
   for (final line in '${r.stdout}'.split('\n')) {
@@ -87,6 +88,21 @@ int _runtimeVersion(String key) {
   final m = RegExp(r'iOS-(\d+)-(\d+)').firstMatch(key);
   return m == null ? 0 : int.parse(m[1]!) * 100 + int.parse(m[2]!);
 }
+
+/// Everything [printTargets] shows, as JSON.
+Map<String, Object?> targetsJson() => {
+      'schemaVersion': 1,
+      'devices': [
+        for (final d in runningDevices())
+          {'id': d.id, 'name': d.name, 'platform': d.platform?.name, 'emulator': d.emulator},
+      ],
+      'emulators': [
+        for (final e in launchableEmulators()) {'id': e.id, 'name': e.name, 'platform': e.platform},
+      ],
+      'simulators': [
+        for (final s in shutDownSimulators()) {'id': s.udid, 'name': s.name, 'runtime': s.runtime},
+      ],
+    };
 
 void printTargets() {
   final devices = runningDevices();
@@ -141,7 +157,7 @@ Future<Device> resolveDevice(String query) async {
     if (e.id.toLowerCase() != q && e.name.toLowerCase() != q) continue;
     final before = running.map((d) => d.id).toSet();
     info('Starting emulator ${e.id} (waiting up to 3 minutes)...');
-    captureOrThrow('flutter', ['emulators', '--launch', e.id], what: 'could not start ${e.id}');
+    captureOrThrow(flutterExecutable(), ['emulators', '--launch', e.id], what: 'could not start ${e.id}');
     final deadline = DateTime.now().add(const Duration(minutes: 3));
     while (DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(seconds: 3));
