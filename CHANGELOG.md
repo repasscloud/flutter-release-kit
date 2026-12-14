@@ -13,7 +13,8 @@ All notable changes to this package are documented here. The format follows
     is selected, its licence is accepted and its first launch is done;
   - for iOS apps: the iOS platform that matches the SDK is installed;
   - CocoaPods runs, when the app has an `ios/Podfile` or `macos/Podfile`;
-  - for Android apps: the Android SDK licence is accepted.
+  - for Android apps: the Android SDK licence is accepted (a warning, as
+    Flutter may be set to use another SDK).
 
   Each problem names the command that fixes it. `frk doctor` does not run the
   fixes, which need `sudo` or a licence agreement.

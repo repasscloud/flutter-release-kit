@@ -73,49 +73,19 @@ List<String> podfiles(String root, Iterable<Target> targets) => [
         if (targets.contains(t) && File(p.join(root, t.name, 'Podfile')).existsSync()) '${t.name}/Podfile',
     ];
 
-/// Results of the commands [XcodeProbe.run] runs, kept apart from the checks
-/// so they can be tested.
-class XcodeProbe {
-  XcodeProbe({
-    required this.developerDir,
-    required this.version,
-    required this.firstLaunch,
-    this.iosSdkVersion,
-    this.iosRuntimes,
-  });
-
-  /// Runs the probes. The iOS ones only when [ios].
-  factory XcodeProbe.run({required bool ios}) {
-    ProcessResult? sdk, runtimes;
-    if (ios) {
-      sdk = capture('xcrun', ['--sdk', 'iphoneos', '--show-sdk-version']);
-      runtimes = capture('xcrun', ['simctl', 'list', 'runtimes', '--json']);
-    }
-    return XcodeProbe(
-      developerDir: capture('xcode-select', ['-p']),
-      version: capture('xcodebuild', ['-version']),
-      firstLaunch: capture('xcodebuild', ['-checkFirstLaunchStatus']),
-      iosSdkVersion: sdk,
-      iosRuntimes: runtimes,
-    );
-  }
-
-  final ProcessResult developerDir;
-  final ProcessResult version;
-  final ProcessResult firstLaunch;
-  final ProcessResult? iosSdkVersion;
-  final ProcessResult? iosRuntimes;
-}
+/// Runs a command and returns its result; [capture] in real use, a fake in tests.
+typedef Runner = ProcessResult Function(String executable, List<String> args);
 
 /// One check result: [ok] false is a problem.
 typedef Check = ({bool ok, String message});
 
 /// Checks that Xcode is selected, licensed, launched once and (for [ios]) has
-/// the iOS platform. Stops after the first failure that makes the rest
-/// meaningless.
-List<Check> xcodeChecks(XcodeProbe probe, {required bool ios}) {
+/// the iOS platform. Each command runs only after the checks before it pass:
+/// on a Mac without developer tools, `/usr/bin/xcodebuild` and `xcrun` would
+/// otherwise open the "install the command line developer tools" dialog.
+List<Check> xcodeChecks({required bool ios, Runner run = capture}) {
   final out = <Check>[];
-  final dir = probe.developerDir;
+  final dir = run('xcode-select', ['-p']);
   if (dir.exitCode != 0) {
     return [(ok: false, message: 'xcode-select failed. Install Xcode, then run: $xcodeSelectFix')];
   }
@@ -123,7 +93,7 @@ List<Check> xcodeChecks(XcodeProbe probe, {required bool ios}) {
   if (dirProblem != null) return [(ok: false, message: dirProblem)];
   out.add((ok: true, message: 'developer directory: ${'${dir.stdout}'.trim()}'));
 
-  final v = probe.version;
+  final v = run('xcodebuild', ['-version']);
   final vText = '${v.stdout}\n${v.stderr}';
   if (v.exitCode != 0) {
     out.add(mentionsLicence(vText)
@@ -133,17 +103,17 @@ List<Check> xcodeChecks(XcodeProbe probe, {required bool ios}) {
   }
   out.add((ok: true, message: parseXcodeVersion(vText) ?? 'xcodebuild'));
 
-  if (probe.firstLaunch.exitCode != 0) {
+  if (run('xcodebuild', ['-checkFirstLaunchStatus']).exitCode != 0) {
     out.add((ok: false, message: 'Xcode has not finished its first launch. Run: sudo xcodebuild -runFirstLaunch'));
     return out;
   }
   out.add((ok: true, message: 'Xcode first launch done'));
 
   if (ios) {
-    final sdk = probe.iosSdkVersion;
-    final sdkVersion = sdk != null && sdk.exitCode == 0 ? '${sdk.stdout}'.trim() : null;
-    final runtimes = probe.iosRuntimes;
-    final versions = runtimes != null && runtimes.exitCode == 0 ? parseIosRuntimes('${runtimes.stdout}') : null;
+    final sdk = run('xcrun', ['--sdk', 'iphoneos', '--show-sdk-version']);
+    final sdkVersion = sdk.exitCode == 0 ? '${sdk.stdout}'.trim() : null;
+    final runtimes = run('xcrun', ['simctl', 'list', 'runtimes', '--json']);
+    final versions = runtimes.exitCode == 0 ? parseIosRuntimes('${runtimes.stdout}') : null;
     if (versions == null) {
       out.add((ok: false, message: 'could not list the iOS platforms (xcrun simctl failed)'));
     } else {

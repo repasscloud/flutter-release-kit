@@ -70,7 +70,8 @@ frk doctor [--fix] [--json]
 
 Checks:
 - the tools;
-- for Android: that the Android SDK licence is accepted;
+- for Android: that the Android SDK licence is accepted (a warning, since
+  Flutter may be set to use another SDK);
 - on macOS, for iOS and macOS apps: that Xcode (not only the Command Line
   Tools) is selected, its licence is accepted and its first launch is done; for
   iOS, that the iOS platform matching the SDK is installed; and, when the app

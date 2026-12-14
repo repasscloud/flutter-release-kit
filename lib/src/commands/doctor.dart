@@ -62,9 +62,13 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
     findAdb() == null ? r.note('adb not found (needed to deploy to Android devices)') : r.ok('adb');
     final sdk = androidSdk();
     if (sdk != null) {
+      // A note, not a problem: Flutter may use another SDK (`flutter config --android-sdk`).
       androidSdkLicenceAccepted(sdk)
-          ? r.ok('Android SDK licence accepted')
-          : r.bad('the Android SDK licence has not been accepted. Run: flutter doctor --android-licenses');
+          ? r.ok('Android SDK licence accepted ($sdk)')
+          : r.note('the Android SDK licence has not been accepted in $sdk. '
+              'Run: flutter doctor --android-licenses');
+    } else {
+      r.note('Android SDK not found, so its licence was not checked (set ANDROID_HOME)');
     }
   }
   final ios = cfg.targets.contains(Target.ios);
@@ -106,7 +110,7 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
 void _xcode(Report r, AppConfig cfg, {required bool ios}) {
   r.section('Xcode');
   final checks = [
-    ...xcodeChecks(XcodeProbe.run(ios: ios), ios: ios),
+    ...xcodeChecks(ios: ios),
     ...cocoapodsChecks(
       podfiles(cfg.root, cfg.targets),
       which('pod') == null ? null : capture('pod', ['--version']),

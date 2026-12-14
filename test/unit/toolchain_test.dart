@@ -24,20 +24,28 @@ Map<String, Object?> iosRuntime(String version, {bool available = true}) => {
       'identifier': 'com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}',
     };
 
-XcodeProbe probe({
+/// A fake [Runner] that answers like a ready Mac unless told otherwise, and
+/// records each command it is asked to run in [calls].
+Runner fakeXcode(
+  List<String> calls, {
   ProcessResult? dir,
   ProcessResult? version,
   ProcessResult? firstLaunch,
   ProcessResult? sdk,
   ProcessResult? runtimes,
 }) =>
-    XcodeProbe(
-      developerDir: dir ?? ok('/Applications/Xcode.app/Contents/Developer\n'),
-      version: version ?? ok('Xcode 27.2\nBuild version 27B52\n'),
-      firstLaunch: firstLaunch ?? ok(''),
-      iosSdkVersion: sdk ?? ok('27.2\n'),
-      iosRuntimes: runtimes ?? ok(runtimesJson([iosRuntime('27.0'), iosRuntime('27.2')])),
-    );
+    (executable, args) {
+      final command = [executable, ...args].join(' ');
+      calls.add(command);
+      return switch (command) {
+        'xcode-select -p' => dir ?? ok('/Applications/Xcode.app/Contents/Developer\n'),
+        'xcodebuild -version' => version ?? ok('Xcode 27.2\nBuild version 27B52\n'),
+        'xcodebuild -checkFirstLaunchStatus' => firstLaunch ?? ok(''),
+        'xcrun --sdk iphoneos --show-sdk-version' => sdk ?? ok('27.2\n'),
+        'xcrun simctl list runtimes --json' => runtimes ?? ok(runtimesJson([iosRuntime('27.0'), iosRuntime('27.2')])),
+        _ => throw StateError('unexpected command: $command'),
+      };
+    };
 
 List<String> problems(List<Check> checks) => [
       for (final c in checks)
@@ -95,38 +103,60 @@ void main() {
   });
 
   group('xcodeChecks', () {
+    // Regression: on a Mac without developer tools, the /usr/bin/xcodebuild and
+    // xcrun stubs open the install dialog, so nothing may run after a failure.
+    test('runs no later command after an early failure', () {
+      for (final dir in [failed('no developer tools', code: 2), ok('/Library/Developer/CommandLineTools\n')]) {
+        final calls = <String>[];
+        xcodeChecks(run: fakeXcode(calls, dir: dir), ios: true);
+        expect(calls, ['xcode-select -p']);
+      }
+      final calls = <String>[];
+      xcodeChecks(run: fakeXcode(calls, version: failed('agree to the license', code: 69)), ios: true);
+      expect(calls, ['xcode-select -p', 'xcodebuild -version']);
+      calls.clear();
+      xcodeChecks(run: fakeXcode(calls, firstLaunch: failed('')), ios: true);
+      expect(calls, isNot(contains(startsWith('xcrun'))));
+    });
+
+    test('macOS-only apps run no iOS command', () {
+      final calls = <String>[];
+      xcodeChecks(run: fakeXcode(calls), ios: false);
+      expect(calls, isNot(contains(startsWith('xcrun'))));
+    });
+
     test('everything in place', () {
-      final checks = xcodeChecks(probe(), ios: true);
+      final checks = xcodeChecks(run: fakeXcode([]), ios: true);
       expect(problems(checks), isEmpty);
       expect(checks.map((c) => c.message),
           containsAll(['Xcode 27.2 (27B52)', 'Xcode first launch done', 'iOS 27.2 platform installed']));
     });
 
     test('Command Line Tools selected stops early', () {
-      final checks = xcodeChecks(probe(dir: ok('/Library/Developer/CommandLineTools\n')), ios: true);
+      final checks = xcodeChecks(run: fakeXcode([], dir: ok('/Library/Developer/CommandLineTools\n')), ios: true);
       expect(checks, hasLength(1));
       expect(problems(checks).single, contains(xcodeSelectFix));
     });
 
     test('licence not accepted', () {
       final checks = xcodeChecks(
-          probe(version: failed('You have not agreed to the Xcode license agreements.', code: 69)),
+          run: fakeXcode([], version: failed('You have not agreed to the Xcode license agreements.', code: 69)),
           ios: true);
       expect(problems(checks).single, contains('sudo xcodebuild -license'));
     });
 
     test('first launch not done', () {
-      final checks = xcodeChecks(probe(firstLaunch: failed('')), ios: true);
+      final checks = xcodeChecks(run: fakeXcode([], firstLaunch: failed('')), ios: true);
       expect(problems(checks).single, contains('sudo xcodebuild -runFirstLaunch'));
     });
 
     test('iOS platform missing', () {
-      final checks = xcodeChecks(probe(runtimes: ok(runtimesJson([]))), ios: true);
+      final checks = xcodeChecks(run: fakeXcode([], runtimes: ok(runtimesJson([]))), ios: true);
       expect(problems(checks).single, contains('xcodebuild -downloadPlatform iOS'));
     });
 
     test('macOS-only apps skip the iOS platform', () {
-      final checks = xcodeChecks(probe(runtimes: ok(runtimesJson([]))), ios: false);
+      final checks = xcodeChecks(run: fakeXcode([], runtimes: ok(runtimesJson([]))), ios: false);
       expect(problems(checks), isEmpty);
       expect(checks.map((c) => c.message).join('\n'), isNot(contains('iOS')));
     });
