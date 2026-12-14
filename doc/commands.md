@@ -70,6 +70,12 @@ frk doctor [--fix] [--json]
 
 Checks:
 - the tools;
+- for Android: that the Android SDK licence is accepted;
+- on macOS, for iOS and macOS apps: that Xcode (not only the Command Line
+  Tools) is selected, its licence is accepted and its first launch is done; for
+  iOS, that the iOS platform matching the SDK is installed; and, when the app
+  has an `ios/Podfile` or `macos/Podfile`, that CocoaPods runs. Each problem
+  names the command that fixes it. frk never runs these fixes itself;
 - `release.yaml` and the pubspec version;
 - the Gradle snippet;
 - that the signing key opens and matches `upload_cert_sha256`;

@@ -4,6 +4,20 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - Unreleased
+
+### Added
+
+- `frk doctor` checks that the machine can build the app's targets:
+  - on macOS, for iOS and macOS apps: Xcode (not only the Command Line Tools)
+    is selected, its licence is accepted and its first launch is done;
+  - for iOS apps: the iOS platform that matches the SDK is installed;
+  - CocoaPods runs, when the app has an `ios/Podfile` or `macos/Podfile`;
+  - for Android apps: the Android SDK licence is accepted.
+
+  Each problem names the command that fixes it. `frk doctor` does not run the
+  fixes, which need `sudo` or a licence agreement.
+
 ## [0.2.0] - 2026-12-13
 
 Every 0.1.0 command and flag still works the same way.

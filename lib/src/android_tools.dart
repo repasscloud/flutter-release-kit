@@ -92,6 +92,10 @@ String? androidSdk() {
   return null;
 }
 
+/// Whether the Android SDK licence that builds need has been accepted in [sdk].
+/// Optional licences (previews, other architectures) are not checked.
+bool androidSdkLicenceAccepted(String sdk) => File(p.join(sdk, 'licenses', 'android-sdk-license')).existsSync();
+
 /// Newest build-tools `apksigner`, or null.
 String? findApksigner() {
   final onPath = which('apksigner');

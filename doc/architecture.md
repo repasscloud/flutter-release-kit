@@ -30,6 +30,7 @@ lib/src/
   git.dart                    the few git operations frk uses
   secrets.dart                android-signing.env parsing, permission checks
   android_tools.dart          keytool, apksigner, application ID checks
+  apple_tools.dart            Xcode, iOS platform and CocoaPods readiness checks
   zip.dart                    minimal zip reader (AAB manifest check without aapt2)
   flutter_sdk.dart            which flutter to run: FRK_FLUTTER, FVM, PATH
   targets.dart                quick build, run and release build for each target; Artifact

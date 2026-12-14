@@ -164,7 +164,8 @@ class DoctorCommand extends FrkCommand {
   @override
   final name = 'doctor';
   @override
-  final description = 'Check tools, release.yaml, the signing key and file permissions.';
+  final description =
+      'Check tools (Xcode, CocoaPods, Android licence), release.yaml, the signing key and file permissions.';
   @override
   final category = 'Set up';
 
