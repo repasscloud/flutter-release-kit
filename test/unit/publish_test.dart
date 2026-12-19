@@ -67,6 +67,19 @@ void main() {
       expect(agent, startsWith('flutter_release_kit/'));
     });
 
+    test('honours Retry-After given as an HTTP date', () async {
+      var calls = 0;
+      final c = client((req) async {
+        calls++;
+        return calls == 1
+            ? http.Response('', 503,
+                headers: {'retry-after': HttpDate.format(DateTime.now().toUtc().add(const Duration(seconds: 30)))})
+            : http.Response('{}', 200);
+      });
+      await c.send('GET', Uri.parse('https://example.invalid/x'), what: 'reading');
+      expect(sleeps.single.inMilliseconds, inInclusiveRange(27000, 30000));
+    });
+
     test('honours Retry-After, capped at 60 seconds', () async {
       var calls = 0;
       final c = client((req) async =>

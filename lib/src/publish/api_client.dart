@@ -134,10 +134,22 @@ class ApiClient {
   }
 
   /// Exponential backoff (1 s, 2 s, 4 s, … up to 30 s) with jitter, or the
-  /// server's Retry-After (seconds, capped at 60 s).
+  /// server's Retry-After, as seconds or an HTTP date (RFC 9110), capped at
+  /// 60 s.
   Duration _delay(int attempt, String? retryAfter) {
-    final seconds = int.tryParse(retryAfter?.trim() ?? '');
+    final value = retryAfter?.trim() ?? '';
+    final seconds = int.tryParse(value);
     if (seconds != null && seconds >= 0) return Duration(seconds: min(seconds, 60));
+    if (value.isNotEmpty) {
+      try {
+        final wait = HttpDate.parse(value).difference(DateTime.now().toUtc());
+        return wait.isNegative
+            ? Duration.zero
+            : (wait > const Duration(seconds: 60) ? const Duration(seconds: 60) : wait);
+      } on HttpException {
+        // Not a date either: back off as usual.
+      }
+    }
     final base = min(30000, 1000 * pow(2, attempt - 1).toInt());
     return Duration(milliseconds: base ~/ 2 + _random.nextInt(base ~/ 2 + 1));
   }
