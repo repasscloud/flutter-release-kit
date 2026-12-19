@@ -290,10 +290,12 @@ frk publish google rollout [track] (--percent <n> | --halt | --resume | --comple
 Changes the staged rollout on a track (default `production`):
 
 - `--percent` raises it; a rollout can't be reduced, so halt it instead.
-- `--halt` stops it reaching new users.
+- `--halt` stops it reaching new users. A rollout limited to certain
+  countries must be halted in Play Console, because Google allows the country
+  limit only while a rollout is in progress.
 - `--resume` restarts a halted rollout.
 - `--complete` releases it to everyone, replacing the previous completed
-  release.
+  release. Any country limit is removed, and the plan says so.
 
 `--dry-run` opens no edit: it shows what is on the track now, and a real run
 shows the exact change before asking. Production needs the application ID.

@@ -510,6 +510,12 @@ TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction 
       summary.add('after: ${current.status == 'halted' ? 'resumed and ' : ''}at ${_percent(fraction)} of users');
     case RolloutAction.halt:
       if (current.status == 'halted') throw FrkException('the $trackName rollout is already halted.');
+      // countryTargeting is allowed only on inProgress releases; dropping it
+      // here would widen the rollout to every country when it is resumed.
+      if (current.raw['countryTargeting'] != null) {
+        throw FrkException('this rollout is limited to certain countries, and Google Play allows that only while it '
+            'is in progress. Halt it in Play Console so the country list is kept; nothing was changed.');
+      }
       updated = {...current.raw, 'status': 'halted'};
       summary.add('after: halted; users who have it keep it, nobody new gets it');
     case RolloutAction.resume:
@@ -517,8 +523,13 @@ TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction 
       updated = {...current.raw, 'status': 'inProgress'};
       summary.add('after: resumed at ${_percent(current.userFraction ?? 0)} of users');
     case RolloutAction.complete:
-      updated = {...current.raw, 'status': 'completed'}..remove('userFraction');
-      summary.add('after: completed, for all users');
+      // userFraction and countryTargeting are allowed only while in progress.
+      updated = {...current.raw, 'status': 'completed'}
+        ..remove('userFraction')
+        ..remove('countryTargeting');
+      summary.add(current.raw['countryTargeting'] == null
+          ? 'after: completed, for all users'
+          : 'after: completed, for all users in every country the track reaches (the country limit is removed)');
   }
   // A completed release supersedes the old completed one; otherwise keep it.
   final keep = action == RolloutAction.complete ? <PlayRelease>[] : others.where((r) => r.status == 'completed');

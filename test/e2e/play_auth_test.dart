@@ -847,6 +847,37 @@ void _tests() {
       expect('${r.stdout}', contains('replaces: 1.0.0 (completed, version code 9)'));
     });
 
+    test('a country-limited rollout: complete drops the limit, halt is refused', () async {
+      final confirm = ['--confirm-production', _package];
+      final staged = ((tracks[1] as Map)['releases'] as List)[0] as Map;
+      staged['countryTargeting'] = {
+        'countries': ['AU', 'NZ'],
+        'includeRestOfWorld': false
+      };
+      var r = await run(['publish', 'google', 'rollout', '--halt', ...confirm]);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('limited to certain countries'), reason: output(r));
+      expect(committed(), isFalse);
+
+      requests.clear();
+      r = await run(['publish', 'google', 'rollout', '--complete', ...confirm]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(releasesSent('production'), [
+        {
+          'name': '1.0.1',
+          'versionCodes': ['10'],
+          'status': 'completed'
+        }
+      ]);
+      expect('${r.stdout}', contains('the country limit is removed'));
+
+      requests.clear();
+      r = await run(['publish', 'google', 'rollout', '--percent', '50', ...confirm]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((releasesSent('production')[0] as Map)['countryTargeting'], isNotNull,
+          reason: 'still in progress, so the limit is kept');
+    });
+
     test('rollout refuses to reduce, to resume what is not halted, and a track with no staged release', () async {
       final confirm = ['--confirm-production', _package];
       var r = await run(['publish', 'google', 'rollout', '--percent', '10', ...confirm]);
