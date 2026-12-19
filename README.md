@@ -82,6 +82,11 @@ dart pub global activate flutter_release_kit
 Make sure `~/.pub-cache/bin` is on your `PATH` (Dart prints the line to add),
 then run `frk --help`.
 
+Step-by-step setup for a new computer, the same for every developer:
+[macOS](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/macos.md) ·
+[Linux](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/linux.md) ·
+[Windows](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/windows.md).
+
 You also need:
 - Flutter;
 - a JDK 17+ (for `keytool`);
@@ -211,7 +216,7 @@ The first line gives editors completion and validation. Every setting is in the
   folders 700 and files 600. `frk doctor --fix` corrects permissions.
   Passwords can stay in the macOS keychain or the Linux Secret Service
   ([`frk secrets`](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/commands.md#frk-secrets)).
-  Setups made with frk 0.2 keep working.
+  Setups made with frk 0.2 keep working, and `frk migrate` copies them into the store.
 - **Checked before and after the build.** frk opens the key before building,
   and pins its fingerprint if you set `upload_cert_sha256`. After the build,
   it rejects any artefact that is debug-signed, signed by another key or built
@@ -246,7 +251,7 @@ The first line gives editors completion and validation. Every setting is in the
 <details>
 <summary><b>FAQ</b></summary>
 
-**Does frk upload to Google Play or the App Store?**
+**Does frk upload to Google Play or the App Store?** (see [publishing](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/publishing.md))
 Not from `frk build` or `frk release`: they produce verified, signed files and
 never contact a store. Uploading is a separate, opt-in step, `frk publish
 <provider>`, being added in 0.3.0 (Google Play first, then App Store Connect).

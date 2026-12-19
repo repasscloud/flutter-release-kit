@@ -18,7 +18,10 @@ This is a contributor's map of the code. For using frk, read the
   artefact is checked after it.
 - **Secrets never reach a command line or the output.** They go through
   environment variables or private (0600) temporary files deleted in `finally`.
-- **Few dependencies.** `args`, `crypto`, `path`, `pub_semver` and `yaml`.
+- **Few dependencies.** `args`, `crypto`, `path`, `pub_semver` and `yaml`,
+  plus `http` and `pointycastle` for the store APIs that `frk publish` calls
+  (HTTPS, and RS256/ES256 JWT signing in Dart, so no Ruby, Python or
+  `openssl` is needed).
 
 ## Layout
 
@@ -35,6 +38,9 @@ lib/src/
   secrets.dart                Android signing settings (store, frk 0.2 location, FRK_ANDROID_*), permission checks
   store.dart                  the frk store: root per OS, layout, store.yaml schema_version
   secret_store.dart           secret references and backends: keychain, secret-service, env, file
+  publish/api_client.dart     HTTPS for store APIs: retries with backoff, Retry-After, timeouts, redacted errors
+  publish/jwt.dart            PKCS#8 keys in memory; RS256 (Google) and ES256 (App Store Connect) JWTs
+  publish/redact.dart         strips tokens, JWTs, private keys and secret fields from any text frk shows
   android_tools.dart          keytool, apksigner, application ID checks
   apple_tools.dart            Xcode, iOS platform and CocoaPods readiness checks
   zip.dart                    minimal zip reader (AAB manifest check without aapt2)

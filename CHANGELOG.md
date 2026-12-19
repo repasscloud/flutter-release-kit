@@ -31,6 +31,69 @@ All notable changes to this package are documented here. The format follows
   command line. Keychain items made with `security add-generic-password -a
   "$USER" -s <name>` work as they are. The Windows Credential Manager follows
   in #75.
+- `frk migrate` copies frk 0.2 settings and keystores into the store, checks
+  every copy (SHA-256, then the key opens with the same certificate) and only
+  then switches to it. Nothing is moved or deleted; `frk migrate --cleanup`
+  removes migrated old settings folders but never a keystore.
+- `frk keys status` lists every keystore, certificate, provisioning profile,
+  `.p12` and service-account key in the store with its owner, fingerprint and
+  expiry. `frk keys import apple|google --team <id>` copies existing files into
+  the store (the originals stay; `.p8` keys stay where Apple's tools look).
+- `frk doctor` checks the frk store: layout version, private permissions for
+  every file (`--fix` corrects them), team certificates and profiles expired
+  or expiring within 30 days, and frk 0.2 settings not yet migrated.
+- Setup guides for macOS, Linux and Windows (`doc/setup/`), with the same
+  steps on each: install, toolchain, secret store, Android upload key, Apple
+  certificates (macOS), Play service account, checks, a new machine, coming
+  from frk 0.2, and CI. `frk doctor` links the guide for this OS when it finds
+  a problem.
+- `frk publish google auth validate` signs in with a Google Play service
+  account and checks it can read the app, changing nothing (it reads the
+  production releases and opens no edit). The key comes from
+  `--credentials`, `FRK_PLAY_SERVICE_ACCOUNT` or the new `android.play.team`
+  setting (the frk store's `teams/<team>/google/`). Errors explain revoked
+  keys, clock problems, a disabled API, missing Play Console access and
+  unknown apps. Setup guide: `doc/publishing.md`.
+- `frk publish google upload` sends a release's app bundle to a Google Play
+  track after `frk verify` passes. It supports `--dry-run` (a read-only plan that opens no edit),
+  staged rollouts (`--rollout`), drafts and release notes. The bundle's SHA-256
+  and version code are checked against what Google received before
+  committing, and any failure discards the edit. Production needs the
+  application ID typed, or `--confirm-production`; `--yes` alone is not
+  enough. Changes already in review are never cancelled unless
+  `--cancel-in-review` is given.
+- `frk publish google promote --from <track> --to <track>` moves a tested
+  release between tracks, fully, as a staged rollout or as a draft, keeping
+  its release notes. `frk publish google rollout` raises, halts, resumes or
+  completes a staged rollout. Both support `--dry-run`, and production needs
+  the application ID confirmed.
+- `frk publish google listing pull | diff | apply` keeps Google Play listing
+  text (titles, descriptions, video, contact details, default language) in
+  `store/`. `pull` writes only local files and keeps local edits unless
+  `--force`. `diff` changes nothing. Both read through a temporary edit
+  (Google has no other way to read listings), which they say plainly,
+  because a new edit cancels one this account has open elsewhere. `apply` sends only the changes, checks
+  Google's length limits first, never removes a field or language left out
+  locally, and is confirmed like a production change.
+- `frk publish apple auth validate` checks an App Store Connect API key,
+  read-only. It signs an ES256 token in memory (never printed) and lists the
+  app by `ios.app_store.bundle_id` (or `macos.app_store`). Key IDs come from
+  `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID`, or from the frk
+  store's `teams/<team>/apple/asc.yaml`. The `.p8` stays in
+  `~/.appstoreconnect/private_keys/` and must be private (600). It gives
+  specific advice for the common mistakes: the Team ID used as the issuer ID,
+  half the variables set, or a missing key. This prepares for uploads and
+  submissions in 0.4.0.
+- `frk publish google check` reports, offline, what is still needed to
+  release on Google Play: blocking local inputs, and the Play Console tasks the
+  official API can't do (content rating, data safety, ads, target audience and
+  more). It reads your own record of those tasks from
+  `store/google/answers.yaml`, and marks records made against an older
+  capability matrix as stale. frk never answers declarations. The versioned
+  matrix, linked to Google's API reference, is `doc/play-capabilities.md`.
+- `frk publish google tracks` shows the releases on each Google Play track
+  (name, version codes, and state such as in review or published), read-only
+  and without opening an edit.
 - Android signing settings can name their passwords as secret references
   (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,
@@ -39,9 +102,13 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
+- New dependencies: `http` and `pointycastle`, for the store APIs that
+  `frk publish` uses (HTTPS with bounded retries, and JWT signing in Dart).
+  Error messages from those APIs are redacted, so tokens and keys never reach
+  the output.
 - Setups made by frk 0.2 keep working: when the store has no settings for an
   app, frk reads `~/.config/flutter-release/<app>/android-signing.env` as
-  before, and `frk doctor` says where new keys go.
+  before, with a one-line reminder to run `frk migrate`.
 - frk's release principle now covers publishing. `frk build` and `frk release`
   stay offline and never contact a store. Uploading to a store becomes a
   separate, explicit `frk publish <provider>` step, with `--dry-run` for every

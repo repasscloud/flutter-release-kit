@@ -80,6 +80,9 @@ Checks:
   names the command that fixes it. frk never runs these fixes itself;
 - `release.yaml` and the pubspec version;
 - the Gradle snippet;
+- the frk store: its layout version, that every file is private, team
+  certificates and profiles that have expired or expire within 30 days, and
+  frk 0.2 settings that `frk migrate` has not copied yet;
 - that the signing key opens and matches `upload_cert_sha256`;
 - how long the upload certificate is still valid;
 - the permissions of key folders (700) and files (600);
@@ -104,6 +107,39 @@ settings file `~/.config/frk/apps/<app>/android/signing.env`. It never
 overwrites a key, including one set up by frk 0.2 in
 `~/.config/flutter-release/<app>/`. To use a key you already have, see guide
 part 3.3. Where the store is: [storage.md](storage.md).
+
+## frk keys status
+
+```
+frk keys status [--json]
+```
+
+Lists everything in the frk store: each app's Android keystore (opened with
+its settings, so a wrong password shows up here), and each team's
+certificates, provisioning profiles, `.p12` files and Google Play
+service-account keys. For each it shows the owner, SHA-256 fingerprint, expiry
+date and the app or team it belongs to. Status is `ok`, `expiring` (within 30
+days), `expired`, `problem` or `unknown` (a `.p12` is password-protected, and a
+profile can only be read on macOS). It exits 1 when anything is expired or has
+a problem. It never shows a private key or password.
+
+## frk keys import
+
+```
+frk keys import apple --team <id> <file>... [--dry-run] [--yes]
+frk keys import google --team <id> <service-account.json> [--dry-run] [--yes]
+```
+
+Copies files you already have into the frk store: Apple certificates (`.p12`,
+`.cer`, `.crt`, `.pem`) and provisioning profiles (`.mobileprovision`,
+`.provisionprofile`) into `teams/<id>/apple/`, and a Google Play
+service-account key into `teams/<id>/google/`. Use your Apple team ID as `<id>`.
+Each copy is private (600) and checked by SHA-256; the originals are not moved
+or deleted, and a different file already in the store is never overwritten. It
+asks first unless you pass `--yes`.
+
+App Store Connect API keys (`.p8`) are refused: they stay in
+`~/.appstoreconnect/private_keys/`, where Apple's tools look for them.
 
 ## frk secrets
 
@@ -139,6 +175,196 @@ A secret reference is `<backend>:<name>`:
 
 Keychain items made with `security add-generic-password -a "$USER" -s <name>`,
 for example by your own shell helpers, work as they are.
+
+## frk migrate
+
+```
+frk migrate [--dry-run] [--yes]
+frk migrate --cleanup [--yes]
+```
+
+Copies Android signing settings made by frk 0.2
+(`~/.config/flutter-release/<app>/android-signing.env`, moved by
+`FRK_CONFIG_HOME`) and their keystores into the frk store. Every copy is
+checked by SHA-256, and the copied key must open with the same certificate
+before frk switches to it. Nothing is moved or deleted; each old folder gets a
+`MIGRATED.txt`. It asks before copying unless you pass `--yes` (needed without
+a terminal). `--dry-run` only shows the plan.
+
+`--cleanup` deletes old settings folders that were migrated. It never deletes
+a keystore, and keeps a folder that still holds a file the settings use. Details: [storage.md](storage.md#setups-made-by-frk-02).
+
+## frk publish google auth validate
+
+```
+frk publish google auth validate [--credentials <key.json>] [--json]
+```
+
+Signs in to Google with the app's service account and checks it can read the
+app in Google Play by reading its production releases. It opens no edit, so
+nothing in Play Console changes and an edit open elsewhere is not disturbed. The key comes from
+`--credentials`, then `FRK_PLAY_SERVICE_ACCOUNT`, then `android.play` in
+`release.yaml` (the frk store's `teams/<team>/google/`). Failures say what to
+fix: a revoked key or wrong clock, the API not enabled, missing Play Console
+access (Google Cloud IAM roles don't grant it), or an app Play doesn't know.
+Exits 1 when a check fails. Setup: [publishing.md](publishing.md#google-play).
+
+## frk publish google tracks
+
+```
+frk publish google tracks [--track <custom-track>]... [--credentials <key.json>] [--json]
+```
+
+Shows the releases on internal, alpha, beta and production, plus any custom
+track named with `--track`. For each release it gives the name, version codes
+and state: draft, not sent for review, in review, approved (not published),
+rejected, or published (including staged and halted rollouts). It opens no
+edit, so it can't disturb an upload in progress. For the same reason it
+can't show rollout percentages, which Google reports only inside an edit.
+Credentials work as for `auth validate`.
+
+## frk publish google upload
+
+```
+frk publish google upload [vX.Y.Z] [--track internal] [--rollout <percent>] [--draft]
+    [--release-notes <file>] [--language en-US] [--changes-not-sent-for-review]
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Uploads the release's app bundle (`dist/vX.Y.Z/*.aab`, default: the newest
+release tag) to a Google Play track. In order:
+
+1. `frk verify` must pass (checksums, signature, application ID); a release
+   that fails is never sent.
+2. `--dry-run` shows the plan without opening an edit: the track, the
+   release, what is on the track now, and a refusal if the version code is
+   already on Play. A new edit would invalidate one open elsewhere, so
+   nothing else is read.
+3. A real run refuses straight away if it can't be confirmed (no terminal,
+   and no `--yes` or `--confirm-production`). Otherwise it opens an edit and
+   reads the tracks: a version code already on Play is refused, and the plan
+   lists which existing releases are kept or replaced.
+4. Confirmation: `--yes`, or a y/N question. **The production track needs
+   more**: type the application ID, or pass `--confirm-production
+   <application-id>` (on CI). `--yes` alone never changes production. This
+   includes form-factor production tracks such as `wear:production`. A track
+   that doesn't exist in Play Console is refused before anything is uploaded;
+   create custom tracks there.
+5. The bundle is uploaded. If the SHA-256 or version code Google reports differs
+   from the release record, the edit is discarded.
+6. The track is updated and the edit committed. A completed release replaces
+   the track's releases. A staged rollout (`--rollout 10` for 10%) or a draft
+   (`--draft`) keeps the completed release users already have.
+
+If anything fails before the commit, the edit is discarded and nothing in Play
+Console changes. `--release-notes` takes a text file of up to 500 characters in
+`--language`. Use `--changes-not-sent-for-review` only when Play Console says
+changes can't be sent for review automatically.
+
+If other changes to the app are already in review, Google's default is to
+cancel that review and resubmit everything. frk asks Google to refuse
+instead, and says so; `--cancel-in-review` allows the cancellation.
+
+## frk publish google promote
+
+```
+frk publish google promote --from <track> --to <track> [--rollout <percent>] [--draft]
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Copies the newest completed release on `--from` (version codes, name and
+release notes) to `--to`, without uploading again: for example, internal to
+production once testing is done. A full release replaces the target track's
+releases. `--rollout` (staged) or `--draft` keeps its completed release. A
+version code already on the target is refused. `--dry-run` opens no edit and
+shows both tracks as they are now. Confirmation and `--cancel-in-review` work
+as for `upload`, so production needs the application ID.
+
+## frk publish google rollout
+
+```
+frk publish google rollout [track] (--percent <n> | --halt | --resume | --complete)
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Changes the staged rollout on a track (default `production`):
+
+- `--percent` raises it; a rollout can't be reduced, so halt it instead.
+- `--halt` stops it reaching new users. A rollout limited to certain
+  countries must be halted in Play Console, because Google allows the country
+  limit only while a rollout is in progress.
+- `--resume` restarts a halted rollout.
+- `--complete` releases it to everyone, replacing the previous completed
+  release. Any country limit is removed, and the plan says so.
+
+`--dry-run` opens no edit: it shows what is on the track now, and a real run
+shows the exact change before asking. Production needs the application ID.
+`--cancel-in-review` works as for `upload`.
+
+## frk publish google listing
+
+```
+frk publish google listing pull  [--dry-run] [--force]
+frk publish google listing diff  [--json]
+frk publish google listing apply [--dry-run] [--confirm-production <application-id>]
+```
+
+Store listing text kept in the repository under `store/`
+([publishing.md](publishing.md#store-listing)):
+
+- `pull` copies Google Play's titles, short and full descriptions, video
+  links, default language and contact details into `store/`. It writes only
+  local files. A local file that differs is kept, and listed, unless
+  `--force`.
+- `diff` compares `store/` with Google Play and changes nothing.
+- Google offers no way to read listings except inside an edit. So `pull` and
+  `diff` open a temporary edit and discard it, and they say so: a new edit
+  cancels any other edit open for the same service account, such as an upload
+  running elsewhere.
+- `apply` sends only the changes in one edit, after checking Google's length
+  limits. A field or language that `store/` leaves out is kept as it is in
+  Google Play, never deleted. A new language needs a title. Listings are
+  public, so `apply` is confirmed like a production change.
+
+## frk publish google check
+
+```
+frk publish google check [--credentials <key.json>] [--json]
+```
+
+Shows what is still needed to release on Google Play, offline: it reads only
+local files and contacts nothing.
+
+- **Inputs**: the service-account key, a release with an app bundle, and a
+  valid `store/` if there is one. A missing input is blocking.
+- **Play Console tasks** that the official API can't do or confirm: privacy
+  policy, app access, ads, content rating, target audience, data safety, and
+  so on. Each one is outstanding until you record it in
+  `store/google/answers.yaml` as `done` or `not_applicable`. A record made
+  against an older capability matrix is stale.
+
+frk never answers a declaration, and never reports a release as fully handled
+while tasks are outstanding. Exits 1 if anything is blocking or outstanding.
+The full list, with links to Google's reference, is in
+[play-capabilities.md](play-capabilities.md).
+
+## frk publish apple auth validate
+
+```
+frk publish apple auth validate [--team <name>] [--json]
+```
+
+Checks that the App Store Connect API key works. It signs a 20-minute ES256
+token in memory and lists apps with it, filtered to `app_store.bundle_id` when
+that is set. When both `ios:` and `macos:` have an `app_store` section, each
+app is checked. Read-only.
+
+The key IDs come from `APP_STORE_CONNECT_KEY_ID` and
+`APP_STORE_CONNECT_ISSUER_ID` (and optionally `APP_STORE_CONNECT_KEY_PATH`).
+Otherwise they come from the frk store's `teams/<team>/apple/asc.yaml`, where
+the team is `--team` or `ios.app_store.team` in `release.yaml`. The `.p8` key
+stays in `~/.appstoreconnect/private_keys/`. Setup is in
+[publishing.md](publishing.md#app-store-connect). Exits 1 if any check fails.
 
 ## frk version
 
@@ -392,6 +618,8 @@ holds no secrets, host names or absolute paths.
 | `FRK_FLUTTER` | The `flutter` executable to use. Otherwise frk uses the project's FVM SDK (`.fvmrc`), then `flutter` on `PATH`. |
 | `FRK_HOME` | The frk store (default `~/.config/frk`, or `$XDG_CONFIG_HOME/frk`; `%APPDATA%\frk` on Windows). See [storage.md](storage.md). |
 | `FRK_CONFIG_HOME` | The frk 0.2 settings folder, still read when the store has no settings for an app (default `~/.config/flutter-release`). |
+| `FRK_PLAY_SERVICE_ACCOUNT` | Path of a Google Play service-account key, for `frk publish google` (before `android.play`). |
+| `FRK_PLAY_API_URL` | Replaces the Android Publisher API address (for tests; only `https:` or a loopback address). |
 | `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`, `FRK_ANDROID_KEY_ALIAS`, `FRK_ANDROID_KEY_PASSWORD` | Android signing on CI, used when no settings file exists. `frk secrets ci-env` lists them. |
 | `BUNDLETOOL_JAR` | bundletool's jar, for `frk install`, when `bundletool` isn't on `PATH`. |
 | `ANDROID_HOME`, `ANDROID_SDK_ROOT` | The Android SDK (for `apksigner`). |

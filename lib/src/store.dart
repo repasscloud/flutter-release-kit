@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
@@ -91,12 +94,27 @@ class FrkStore {
     }
   }
 
-  /// Creates [path] as an empty private (600) file, then writes [content].
-  static void writePrivateFile(String path, String content) {
+  /// Writes [content] to [path] as a private (600) file, atomically: it goes
+  /// to a private temporary file in the same folder, which is renamed into
+  /// place only once complete. An interrupted write never leaves a partial
+  /// [path] behind.
+  static void writePrivateFile(String path, String content) => writePrivateBytes(path, utf8.encode(content));
+
+  /// Like [writePrivateFile], for bytes. When [expectedSha256] is given, the
+  /// temporary file must have that SHA-256 before it is renamed into place.
+  static void writePrivateBytes(String path, List<int> bytes, {String? expectedSha256}) {
     ensureDir(p.dirname(path));
-    final file = File(path);
-    if (!file.existsSync()) file.createSync();
-    makePrivate(path);
-    file.writeAsStringSync(content);
+    final tmp = File(p.join(p.dirname(path), '.${p.basename(path)}.tmp-$pid'));
+    try {
+      tmp.createSync();
+      makePrivate(tmp.path);
+      tmp.writeAsBytesSync(bytes, flush: true);
+      if (expectedSha256 != null && sha256.convert(tmp.readAsBytesSync()).toString() != expectedSha256) {
+        throw FrkException('the copy written to ${tmp.path} does not match; nothing was replaced.');
+      }
+      tmp.renameSync(path);
+    } finally {
+      if (tmp.existsSync()) tmp.deleteSync();
+    }
   }
 }

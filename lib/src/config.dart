@@ -37,6 +37,7 @@ class AndroidConfig {
     required this.releaseArtifacts,
     required this.secrets,
     this.uploadCertSha256,
+    this.play,
   });
   final String applicationId;
   final BuildOptions release;
@@ -44,12 +45,46 @@ class AndroidConfig {
   /// `aab` (Google Play) and/or `apk` (sideloading).
   final List<String> releaseArtifacts;
 
-  /// Folder name under ~/.config/flutter-release/ holding android-signing.env.
+  /// The app's folder name in the frk store (and the frk 0.2 settings folder).
   final String secrets;
 
   /// Optional pinned SHA-256 of the signing certificate (public, not secret).
   final String? uploadCertSha256;
+
+  /// Google Play publishing settings (`android.play`), or null.
+  final PlayConfig? play;
 }
+
+/// `android.play` in release.yaml: which credentials `frk publish google` uses.
+class PlayConfig {
+  const PlayConfig({required this.team, this.serviceAccount});
+
+  /// The folder `teams/<team>/google/` in the frk store.
+  final String team;
+
+  /// The service-account key's file name in that folder; optional when it
+  /// holds exactly one `.json`.
+  final String? serviceAccount;
+}
+
+/// `ios.app_store` / `macos.app_store` in release.yaml: which App Store
+/// Connect key `frk publish apple` uses, and the app's bundle ID.
+class AppStoreConfig {
+  const AppStoreConfig({this.team, this.bundleId});
+
+  /// The folder `teams/<team>/apple/` in the frk store holding asc.yaml.
+  final String? team;
+  final String? bundleId;
+}
+
+/// Settings allowed in `ios.app_store` and `macos.app_store`.
+const appStoreKeys = {'team', 'bundle_id'};
+
+/// Settings allowed in ios: and macos: besides [targetKeys].
+const appleKeys = {'app_store'};
+
+/// Settings allowed in `android.play`.
+const playKeys = {'team', 'service_account'};
 
 class DevOptions extends BuildOptions {
   const DevOptions({super.flavor, super.entrypoint, super.args, this.guardComponent});
@@ -71,6 +106,7 @@ class AppConfig {
     required this.release,
     required this.dev,
     required this.pre,
+    this.appStore = const {},
   });
 
   /// Repository root (the folder holding release.yaml and pubspec.yaml).
@@ -92,6 +128,9 @@ class AppConfig {
 
   /// Commands run before building or running a target, e.g. fetching a wasm file.
   final Map<Target, List<String>> pre;
+
+  /// App Store Connect settings (`ios.app_store`, `macos.app_store`).
+  final Map<Target, AppStoreConfig> appStore;
 
   BuildOptions releaseOptions(Target t) =>
       t == Target.android ? android!.release : (release[t] ?? const BuildOptions());
@@ -125,7 +164,7 @@ const topLevelKeys = {
 const targetKeys = {'flavor', 'entrypoint', 'build_args', 'pre'};
 
 /// Extra settings allowed in the `android:` section.
-const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256'};
+const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256', 'play'};
 
 /// Settings allowed in each `dev.<target>:` section (`guard_component`: Android only).
 const devKeys = {'flavor', 'entrypoint', 'args', 'guard_component'};
@@ -187,6 +226,8 @@ AppConfig parseConfig(String text, {required String root}) {
   final targets = targetNames.map(parseTarget).toSet().toList()..sort((a, b) => a.index.compareTo(b.index));
 
   final release = <Target, BuildOptions>{};
+
+  final appStore = <Target, AppStoreConfig>{};
   final pre = <Target, List<String>>{};
   AndroidConfig? android;
   for (final t in Target.values) {
@@ -196,7 +237,11 @@ AppConfig parseConfig(String text, {required String root}) {
     }
     final where = '$configFileName ${t.name}';
     final section = _map(top[t.name], where);
-    final allowed = {...targetKeys, if (t == Target.android) ...androidKeys};
+    final allowed = {
+      ...targetKeys,
+      if (t == Target.android) ...androidKeys,
+      if (t == Target.ios || t == Target.macos) ...appleKeys,
+    };
     _onlyKeys(section, where, allowed);
     final options = BuildOptions(
       flavor: _string(section, 'flavor', where),
@@ -204,6 +249,20 @@ AppConfig parseConfig(String text, {required String root}) {
       args: _stringList(section, 'build_args', where) ?? const [],
     );
     release[t] = options;
+    if (section['app_store'] != null) {
+      final asWhere = '$where.app_store';
+      final asSection = _map(section['app_store'], asWhere);
+      _onlyKeys(asSection, asWhere, appStoreKeys);
+      final team = _string(asSection, 'team', asWhere);
+      if (team != null && !RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$').hasMatch(team)) {
+        throw FrkException("$asWhere: team '$team' must be letters, digits, '.', '_' or '-'.");
+      }
+      final bundleId = _string(asSection, 'bundle_id', asWhere);
+      if (bundleId != null && !RegExp(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$').hasMatch(bundleId)) {
+        throw FrkException("$asWhere: bundle_id '$bundleId' is not a bundle ID such as com.example.app.");
+      }
+      appStore[t] = AppStoreConfig(team: team, bundleId: bundleId);
+    }
     final preCommand = _stringList(section, 'pre', where);
     if (preCommand != null && preCommand.isNotEmpty) pre[t] = preCommand;
     if (t == Target.android) {
@@ -212,12 +271,28 @@ AppConfig parseConfig(String text, {required String root}) {
         throw FrkException("$where: release_artifacts may contain 'aab' and 'apk'.");
       }
       final cert = _string(section, 'upload_cert_sha256', where);
+      PlayConfig? play;
+      if (section['play'] != null) {
+        final playWhere = '$where.play';
+        final playSection = _map(section['play'], playWhere);
+        _onlyKeys(playSection, playWhere, playKeys);
+        final team = _string(playSection, 'team', playWhere, required: true)!;
+        if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$').hasMatch(team)) {
+          throw FrkException("$playWhere: team '$team' must be letters, digits, '.', '_' or '-'.");
+        }
+        final sa = _string(playSection, 'service_account', playWhere);
+        if (sa != null && (sa.contains('/') || sa.contains(r'\') || !sa.endsWith('.json'))) {
+          throw FrkException('$playWhere: service_account is a .json file name in the frk store, not a path.');
+        }
+        play = PlayConfig(team: team, serviceAccount: sa);
+      }
       android = AndroidConfig(
         applicationId: _string(section, 'application_id', where, required: true)!,
         release: options,
         releaseArtifacts: artifacts,
         secrets: _string(section, 'secrets', where) ?? app,
         uploadCertSha256: cert == null ? null : normaliseFingerprint(cert),
+        play: play,
       );
     }
   }
@@ -254,6 +329,7 @@ AppConfig parseConfig(String text, {required String root}) {
     release: release,
     dev: dev,
     pre: pre,
+    appStore: appStore,
   );
 }
 

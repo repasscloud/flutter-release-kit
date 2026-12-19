@@ -19,7 +19,9 @@ environment:
 dependencies:
   args: ^2.7.0
   crypto: ^3.0.7
+  http: ^1.7.0
   path: ^1.9.1
+  pointycastle: ^4.0.0
   pub_semver: ^2.2.0
   yaml: ^3.1.3
 

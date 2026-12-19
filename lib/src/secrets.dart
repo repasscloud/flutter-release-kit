@@ -147,8 +147,17 @@ class AndroidSigning {
 
   /// Loads and validates the settings. Does not check permissions of folders
   /// (see doctor).
-  static AndroidSigning load(String secretsName, {required String repoRoot, SecretStore store = const SecretStore()}) {
+  ///
+  /// When [repoRoot] is given, a keystore inside it is refused. With [hint],
+  /// settings found in the frk 0.2 location print a one-line reminder to run
+  /// `frk migrate`.
+  static AndroidSigning load(String secretsName,
+      {String? repoRoot, bool hint = true, SecretStore store = const SecretStore()}) {
     final located = locateFile(secretsName);
+    if (hint && located?.kind == SigningSourceKind.legacy) {
+      warn('signing settings are in the old frk 0.2 location (${located!.path}). '
+          'Run `frk migrate` to copy them into the frk store.');
+    }
     final Map<String, String> values;
     final String file;
     final SigningSourceKind kind;
@@ -186,7 +195,7 @@ class AndroidSigning {
     }
     keystore = p.normalize(keystore);
     if (!File(keystore).existsSync()) throw FrkException('keystore not found: $keystore');
-    if (p.isWithin(p.normalize(p.absolute(repoRoot)), keystore)) {
+    if (repoRoot != null && p.isWithin(p.normalize(p.absolute(repoRoot)), keystore)) {
       throw FrkException(
           'the keystore $keystore is inside the repository. Keep it in ${FrkStore.androidDir('<app>')}/.');
     }

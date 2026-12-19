@@ -9,6 +9,9 @@ import 'commands/doctor.dart';
 import 'commands/init.dart';
 import 'commands/install.dart';
 import 'commands/keys.dart';
+import 'commands/keys_store.dart';
+import 'commands/migrate.dart';
+import 'commands/publish.dart';
 import 'commands/release.dart';
 import 'commands/secrets.dart';
 import 'commands/verify.dart';
@@ -69,12 +72,14 @@ class FrkRunner extends CommandRunner<int> {
       VersionCommand(),
       KeysCommand(),
       SecretsCommand(),
+      MigrateCommand(),
       DevicesCommand(),
       RunCommand(),
       BuildCommand(),
       ReleaseCommand(),
       InstallCommand(),
       VerifyCommand(),
+      PublishCommand(),
       ChangelogCommand(),
       CompletionCommand(),
     ]) {
@@ -224,6 +229,8 @@ class VersionCommand extends FrkCommand {
 class KeysCommand extends FrkCommand {
   KeysCommand() {
     addSubcommand(KeysInitCommand());
+    addSubcommand(KeysStatusCommand());
+    addSubcommand(KeysImportCommand());
   }
   @override
   final name = 'keys';
@@ -350,6 +357,411 @@ class SecretsCiEnvCommand extends FrkCommand {
     noPositional();
     Output.json = args.flag('json');
     return secretsCiEnv(findConfig(), json: Output.json);
+  }
+}
+
+class MigrateCommand extends FrkCommand {
+  MigrateCommand() {
+    argParser
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be copied; change nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask for confirmation.')
+      ..addFlag('cleanup',
+          negatable: false, help: 'Delete old settings folders that were already migrated (never keystores).');
+  }
+  @override
+  final name = 'migrate';
+  @override
+  final description = 'Copy settings made by frk 0.2 (~/.config/flutter-release) into the frk store, '
+      'checking every copy. Nothing is moved or deleted.';
+  @override
+  final category = 'Set up';
+  @override
+  Future<int> run() async {
+    noPositional();
+    if (args.flag('cleanup')) {
+      if (args.flag('dry-run')) usageException('--cleanup and --dry-run cannot be combined.');
+      return migrateCleanup(yes: args.flag('yes'));
+    }
+    return migrate(dryRun: args.flag('dry-run'), yes: args.flag('yes'));
+  }
+}
+
+class KeysStatusCommand extends FrkCommand {
+  KeysStatusCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'status';
+  @override
+  final description = 'List every key, certificate, profile and credential in the frk store, with expiry dates.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return keysStatus(json: Output.json);
+  }
+}
+
+class KeysImportCommand extends FrkCommand {
+  KeysImportCommand() {
+    argParser
+      ..addOption('team', valueHelp: 'id', help: 'The team the files belong to, e.g. your Apple team ID (required).')
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be copied; change nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask for confirmation.');
+  }
+  @override
+  final name = 'import';
+  @override
+  final description = 'Copy existing Apple certificates and profiles, or a Google Play service-account key, into the '
+      'frk store (the originals stay).';
+  @override
+  String get invocation => 'frk keys import apple|google --team <id> <file>... [--dry-run] [--yes]';
+  @override
+  Future<int> run() async {
+    if (rest.isEmpty || !importExtensions.containsKey(rest.first)) usageException('use: $invocation');
+    final team = args.option('team') ?? (throw UsageException('--team is required.', usage));
+    return keysImport(rest.first, team, rest.sublist(1), dryRun: args.flag('dry-run'), yes: args.flag('yes'));
+  }
+}
+
+class PublishCommand extends FrkCommand {
+  PublishCommand() {
+    addSubcommand(PublishGoogleCommand());
+    addSubcommand(PublishAppleCommand());
+  }
+  @override
+  final name = 'publish';
+  @override
+  final description = 'Take a release to an online store (only when you ask; build and release never do).';
+  @override
+  final category = 'Publish';
+}
+
+class PublishGoogleCommand extends FrkCommand {
+  PublishGoogleCommand() {
+    addSubcommand(PublishGoogleAuthCommand());
+    addSubcommand(PublishGoogleTracksCommand());
+    addSubcommand(PublishGoogleUploadCommand());
+    addSubcommand(PublishGooglePromoteCommand());
+    addSubcommand(PublishGoogleRolloutCommand());
+    addSubcommand(PublishGoogleListingCommand());
+    addSubcommand(PublishGoogleCheckCommand());
+  }
+  @override
+  final name = 'google';
+  @override
+  final description = 'Google Play.';
+}
+
+class PublishGoogleAuthCommand extends FrkCommand {
+  PublishGoogleAuthCommand() {
+    addSubcommand(PublishGoogleAuthValidateCommand());
+  }
+  @override
+  final name = 'auth';
+  @override
+  final description = 'Google Play credentials.';
+}
+
+class PublishGoogleAuthValidateCommand extends FrkCommand {
+  PublishGoogleAuthValidateCommand() {
+    argParser
+      ..addOption('credentials',
+          valueHelp: 'key.json',
+          help: 'Service-account key to use (default: FRK_PLAY_SERVICE_ACCOUNT, then android.play in release.yaml).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'validate';
+  @override
+  final description = 'Sign in with the service account and check it can read this app. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleAuthValidate(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishGoogleTracksCommand extends FrkCommand {
+  PublishGoogleTracksCommand() {
+    argParser
+      ..addOption('credentials',
+          valueHelp: 'key.json',
+          help: 'Service-account key to use (default: FRK_PLAY_SERVICE_ACCOUNT, then android.play in release.yaml).')
+      ..addMultiOption('track', valueHelp: 'name', help: 'Also show this custom track (repeatable).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'tracks';
+  @override
+  final description = 'Show the releases on each Google Play track. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleTracks(
+        credentials: args.option('credentials'), extraTracks: args.multiOption('track'), json: Output.json);
+  }
+}
+
+class PublishGoogleUploadCommand extends FrkCommand {
+  PublishGoogleUploadCommand() {
+    argParser
+      ..addOption('track',
+          defaultsTo: 'internal', valueHelp: 'name', help: 'internal, alpha, beta, production or a custom track.')
+      ..addOption('rollout',
+          valueHelp: 'percent', help: 'Staged rollout to this percentage of users (above 0, below 100).')
+      ..addFlag('draft', negatable: false, help: 'Upload as a draft release, to finish in Play Console.')
+      ..addOption('release-notes', valueHelp: 'file', help: "What's new: a text file of up to 500 characters.")
+      ..addOption('language', defaultsTo: 'en-US', valueHelp: 'code', help: 'Language of --release-notes.')
+      ..addFlag('changes-not-sent-for-review',
+          negatable: false, help: 'Commit without sending for review (when Play Console asks for it).')
+      ..addFlag('cancel-in-review',
+          negatable: false, help: 'If other changes are in review, cancel that review and resubmit them with these.')
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Check and show the plan; upload nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask before uploading (not enough for production).')
+      ..addOption('confirm-production',
+          valueHelp: 'application-id', help: 'Confirm a production change without being asked (the app\'s ID).');
+  }
+  @override
+  final name = 'upload';
+  @override
+  final description = "Upload the release's app bundle to a Google Play track.";
+  @override
+  String get invocation => 'frk publish google upload [vX.Y.Z] [options]';
+  @override
+  Future<int> run() async {
+    final rest = args.rest;
+    if (rest.length > 1) throw UsageException('only one version may be given.', usage);
+    final rollout = args.option('rollout');
+    final pct = rollout == null ? null : double.tryParse(rollout.replaceAll('%', ''));
+    if (rollout != null && pct == null) throw UsageException('--rollout must be a number, e.g. 10.', usage);
+    return publishGoogleUpload(
+      PlayUploadRequest(
+        track: args.option('track')!,
+        versionArg: rest.firstOrNull,
+        rolloutPercent: pct,
+        draft: args.flag('draft'),
+        releaseNotesFile: args.option('release-notes'),
+        language: args.option('language')!,
+        changesNotSentForReview: args.flag('changes-not-sent-for-review'),
+        cancelInReview: args.flag('cancel-in-review'),
+      ),
+      credentials: args.option('credentials'),
+      dryRun: args.flag('dry-run'),
+      yes: args.flag('yes'),
+      confirmProduction: args.option('confirm-production'),
+    );
+  }
+}
+
+void _addTrackChangeOptions(ArgParser parser) => parser
+  ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+  ..addFlag('cancel-in-review',
+      negatable: false, help: 'If other changes are in review, cancel that review and resubmit them with these.')
+  ..addFlag('dry-run', negatable: false, help: 'Show the change; make none.')
+  ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask (not enough for production).')
+  ..addOption('confirm-production',
+      valueHelp: 'application-id', help: "Confirm a production change without being asked (the app's ID).");
+
+double? _percentOption(ArgResults args, String name, String usage) {
+  final value = args.option(name);
+  if (value == null) return null;
+  return double.tryParse(value.replaceAll('%', '')) ??
+      (throw UsageException('--$name must be a number, e.g. 10.', usage));
+}
+
+class PublishGooglePromoteCommand extends FrkCommand {
+  PublishGooglePromoteCommand() {
+    argParser
+      ..addOption('from',
+          valueHelp: 'track', mandatory: true, help: 'Track whose newest completed release is promoted.')
+      ..addOption('to', valueHelp: 'track', mandatory: true, help: 'Track it goes to.')
+      ..addOption('rollout', valueHelp: 'percent', help: 'Staged rollout to this percentage of users.')
+      ..addFlag('draft', negatable: false, help: 'As a draft, to finish in Play Console.');
+    _addTrackChangeOptions(argParser);
+  }
+  @override
+  final name = 'promote';
+  @override
+  final description = "Promote a track's newest completed release to another track (e.g. internal to production).";
+  @override
+  Future<int> run() async {
+    noPositional();
+    return publishGooglePromote(args.option('from')!, args.option('to')!,
+        percent: _percentOption(args, 'rollout', usage),
+        draft: args.flag('draft'),
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        yes: args.flag('yes'),
+        confirmProduction: args.option('confirm-production'),
+        cancelInReview: args.flag('cancel-in-review'));
+  }
+}
+
+class PublishGoogleRolloutCommand extends FrkCommand {
+  PublishGoogleRolloutCommand() {
+    argParser
+      ..addOption('percent', valueHelp: 'percent', help: 'Raise the staged rollout to this percentage.')
+      ..addFlag('halt', negatable: false, help: 'Stop the rollout reaching more users.')
+      ..addFlag('resume', negatable: false, help: 'Resume a halted rollout.')
+      ..addFlag('complete', negatable: false, help: 'Release to everyone.');
+    _addTrackChangeOptions(argParser);
+  }
+  @override
+  final name = 'rollout';
+  @override
+  final description = 'Change the staged rollout on a track: raise it, halt, resume or complete it.';
+  @override
+  String get invocation => 'frk publish google rollout [track] (--percent <n> | --halt | --resume | --complete)';
+  @override
+  Future<int> run() async {
+    final rest = args.rest;
+    if (rest.length > 1) throw UsageException('give one track.', usage);
+    final percent = _percentOption(args, 'percent', usage);
+    final actions = [
+      if (percent != null) RolloutAction.percent,
+      if (args.flag('halt')) RolloutAction.halt,
+      if (args.flag('resume')) RolloutAction.resume,
+      if (args.flag('complete')) RolloutAction.complete,
+    ];
+    if (actions.length != 1) throw UsageException('give one of --percent, --halt, --resume or --complete.', usage);
+    return publishGoogleRollout(rest.firstOrNull ?? 'production', actions.single,
+        percent: percent,
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        yes: args.flag('yes'),
+        confirmProduction: args.option('confirm-production'),
+        cancelInReview: args.flag('cancel-in-review'));
+  }
+}
+
+class PublishGoogleListingCommand extends FrkCommand {
+  PublishGoogleListingCommand() {
+    addSubcommand(PublishGoogleListingPullCommand());
+    addSubcommand(PublishGoogleListingDiffCommand());
+    addSubcommand(PublishGoogleListingApplyCommand());
+  }
+  @override
+  final name = 'listing';
+  @override
+  final description = 'Store listing text (titles, descriptions, contact details) kept in store/.';
+}
+
+class PublishGoogleListingPullCommand extends FrkCommand {
+  PublishGoogleListingPullCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be written.')
+      ..addFlag('force', negatable: false, help: 'Overwrite local files that differ from Google Play.');
+  }
+  @override
+  final name = 'pull';
+  @override
+  final description = "Copy Google Play's listing into store/ (changes only local files).";
+  @override
+  Future<int> run() {
+    noPositional();
+    return publishGoogleListingPull(
+        credentials: args.option('credentials'), dryRun: args.flag('dry-run'), force: args.flag('force'));
+  }
+}
+
+class PublishGoogleListingDiffCommand extends FrkCommand {
+  PublishGoogleListingDiffCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'diff';
+  @override
+  final description = 'Compare store/ with Google Play. Changes nothing.';
+  @override
+  Future<int> run() {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleListingDiff(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishGoogleListingApplyCommand extends FrkCommand {
+  PublishGoogleListingApplyCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Show the changes; make none.')
+      ..addOption('confirm-production',
+          valueHelp: 'application-id', help: "Confirm without being asked (the app's ID); listings are public.");
+  }
+  @override
+  final name = 'apply';
+  @override
+  final description = "Send store/'s listing changes to Google Play (confirmed like a production change).";
+  @override
+  Future<int> run() {
+    noPositional();
+    return publishGoogleListingApply(
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        confirmProduction: args.option('confirm-production'));
+  }
+}
+
+class PublishGoogleCheckCommand extends FrkCommand {
+  PublishGoogleCheckCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to check for.')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'check';
+  @override
+  final description = 'What is still needed to release on Google Play, including Play Console tasks. Offline.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleCheck(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishAppleCommand extends FrkCommand {
+  PublishAppleCommand() {
+    addSubcommand(PublishAppleAuthCommand());
+  }
+  @override
+  final name = 'apple';
+  @override
+  final description = 'App Store Connect (iOS and macOS). Uploads and submissions arrive in 0.4.0.';
+}
+
+class PublishAppleAuthCommand extends FrkCommand {
+  PublishAppleAuthCommand() {
+    addSubcommand(PublishAppleAuthValidateCommand());
+  }
+  @override
+  final name = 'auth';
+  @override
+  final description = 'App Store Connect API key.';
+}
+
+class PublishAppleAuthValidateCommand extends FrkCommand {
+  PublishAppleAuthValidateCommand() {
+    argParser
+      ..addOption('team', valueHelp: 'name', help: 'frk store team (default: app_store.team in release.yaml).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'validate';
+  @override
+  final description = 'Sign a token with the App Store Connect key and check it can read the app. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishAppleAuthValidate(team: args.option('team'), json: Output.json);
   }
 }
 
