@@ -1088,6 +1088,8 @@ void _tests() {
       expect(doc['exit'], 1);
       expect(item(doc, 'credentials')['status'], 'ok');
       expect(item(doc, 'release')['status'], 'blocking');
+      expect('${item(doc, 'release')['message']}', contains('no release record'),
+          reason: 'the sandbox has a v1.0.0 tag but no dist/');
       expect(item(doc, 'listing')['status'], 'note');
       expect(item(doc, 'content_rating')['status'], 'outstanding');
       expect(doc['outstanding'], 13);

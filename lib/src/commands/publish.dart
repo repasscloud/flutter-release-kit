@@ -869,12 +869,19 @@ int publishGoogleCheck({String? credentials, required bool json}) {
     items.add(PlayCheckItem('input', 'release', 'blocking', 'no release yet: run frk release vX.Y.Z'));
   } else {
     final dist = p.join(cfg.root, 'dist', 'v$last');
-    final manifest = Directory(dist).existsSync() ? Manifest.read(dist) : null;
-    final aab = manifest?.artifacts.where((a) => '${a['file']}'.endsWith('.aab')).firstOrNull;
-    items.add(aab == null
-        ? PlayCheckItem('input', 'release', 'blocking',
-            'dist/v$last/ holds no app bundle; add aab to android.release_artifacts and release again')
-        : PlayCheckItem('input', 'release', 'ok', 'dist/v$last/${aab['file']} (check it with frk verify)'));
+    try {
+      final manifest = Manifest.read(dist);
+      final aab = manifest?.artifacts.where((a) => '${a['file']}'.endsWith('.aab')).firstOrNull;
+      items.add(manifest == null
+          ? PlayCheckItem('input', 'release', 'blocking',
+              'v$last is tagged but dist/v$last/ has no release record; restore it, or release a new version')
+          : aab == null
+              ? PlayCheckItem('input', 'release', 'blocking',
+                  'dist/v$last/ holds no app bundle; add aab to android.release_artifacts and release again')
+              : PlayCheckItem('input', 'release', 'ok', 'dist/v$last/${aab['file']} (check it with frk verify)'));
+    } on FrkException catch (e) {
+      items.add(PlayCheckItem('input', 'release', 'blocking', e.message));
+    }
   }
 
   try {
