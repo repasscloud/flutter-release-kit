@@ -1012,10 +1012,26 @@ void _tests() {
     test('values over Google limits are refused before any request', () async {
       s.write('store/store.yaml', 'schema_version: 1\n');
       s.write('store/google/en-US/listing.yaml', 'title: "${'x' * 31}"\n');
-      final r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
-      expect(r.exitCode, isNot(0));
-      expect('${r.stderr}', contains('en-US title: 31 characters, Google Play allows 30'));
-      expect(wrote(), isFalse);
+      for (final args in [
+        ['apply', '--confirm-production', _package],
+        ['diff'],
+      ]) {
+        final r = await run(['publish', 'google', 'listing', ...args]);
+        expect(r.exitCode, isNot(0), reason: '$args');
+        expect('${r.stderr}', contains('en-US title: 31 characters, Google Play allows 30'), reason: '$args');
+      }
+      expect(requests, isEmpty, reason: 'no edit is opened, so none elsewhere is cancelled');
+    });
+
+    test('diff and apply without store/ are refused before opening an edit', () async {
+      for (final args in [
+        ['apply', '--confirm-production', _package],
+        ['diff'],
+      ]) {
+        final r = await run(['publish', 'google', 'listing', ...args]);
+        expect('${r.stderr}', contains('store/store.yaml does not exist'), reason: '$args');
+      }
+      expect(requests, isEmpty);
     });
 
     test('a new language without a title is refused', () async {

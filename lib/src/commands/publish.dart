@@ -639,10 +639,20 @@ Future<int> publishGooglePromote(String from, String to,
 
 /// Reads Google Play's details and listings through a temporary edit (kept
 /// open for [then], discarded afterwards unless [then] commits it).
+///
+/// With [needsLocal], store/ is read and validated first: an edit cancels any
+/// other edit open for the account, so a local mistake must stop frk before
+/// one is opened.
 Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
-    Future<T> Function(PlayApi api, String edit, PlayMetadata remote, AppConfig cfg) then) async {
+    Future<T> Function(PlayApi api, String edit, PlayMetadata remote, AppConfig cfg, PlayMetadata? local) then,
+    {bool needsLocal = false}) async {
   final cfg = loadConfig();
   final android = cfg.android ?? (throw FrkException('android is not a target in release.yaml.'));
+  final local = needsLocal
+      ? readLocalMetadata(cfg.root) ??
+          (throw FrkException(
+              'store/store.yaml does not exist. Start from Google Play with: frk publish google listing pull'))
+      : null;
   final account = resolveServiceAccount(explicitPath: credentials, play: android.play);
   final http = client ?? ApiClient();
   final api = PlayApi(PlayAuth(account, http), android.applicationId);
@@ -652,7 +662,7 @@ Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
         'That cancels any other edit open for this service account, such as an upload running elsewhere.');
     edit = await api.insertEdit();
     final remote = PlayMetadata(await api.getDetails(edit), await api.listListings(edit));
-    return await then(api, edit, remote, cfg);
+    return await then(api, edit, remote, cfg, local);
   } finally {
     if (edit != null) {
       try {
@@ -668,7 +678,7 @@ Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
 /// `frk publish google listing pull`: Google Play's listings into store/.
 /// Writes only local files; a local file that differs is kept unless --force.
 Future<int> publishGoogleListingPull({String? credentials, required bool dryRun, required bool force}) =>
-    _withMetadata(credentials, null, (api, edit, remote, cfg) async {
+    _withMetadata(credentials, null, (api, edit, remote, cfg, _) async {
       final files = metadataFiles(remote);
       final conflicts = <String>[];
       final writes = <String>[];
@@ -701,11 +711,8 @@ Future<int> publishGoogleListingPull({String? credentials, required bool dryRun,
 
 /// `frk publish google listing diff`: store/ against Google Play. Read-only.
 Future<int> publishGoogleListingDiff({String? credentials, required bool json}) =>
-    _withMetadata(credentials, null, (api, edit, remote, cfg) async {
-      final local = readLocalMetadata(cfg.root) ??
-          (throw FrkException(
-              'store/store.yaml does not exist. Start from Google Play with: frk publish google listing pull'));
-      final changes = diffMetadata(local, remote);
+    _withMetadata(credentials, null, needsLocal: true, (api, edit, remote, cfg, local) async {
+      final changes = diffMetadata(local!, remote);
       if (json) {
         printJson({
           'schema': 1,
@@ -742,11 +749,8 @@ Future<int> publishGoogleListingApply(
       throw FrkException('listing changes are public, so they need confirming: add --confirm-production $package.');
     }
   }
-  return _withMetadata(credentials, client, (api, edit, remote, cfg) async {
-    final local = readLocalMetadata(cfg.root) ??
-        (throw FrkException(
-            'store/store.yaml does not exist. Start from Google Play with: frk publish google listing pull'));
-    final changes = diffMetadata(local, remote).where((c) => c.kind != 'remote-only').toList();
+  return _withMetadata(credentials, client, needsLocal: true, (api, edit, remote, cfg, local) async {
+    final changes = diffMetadata(local!, remote).where((c) => c.kind != 'remote-only').toList();
     step('${dryRun ? 'Dry run: ' : ''}store/ → Google Play listing for ${cfg.android!.applicationId}');
     if (changes.isEmpty) {
       info('  Nothing to change.');
