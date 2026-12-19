@@ -111,7 +111,11 @@ String _sha(String path) => sha256.convert(File(path).readAsBytesSync()).toStrin
 
 /// Copies [source] to [dest] as a private file and checks the copy.
 void _copyPrivate(String source, String dest) {
-  if (File(dest).existsSync() && _sha(dest) == _sha(source)) return; // From an earlier, interrupted run.
+  if (File(dest).existsSync() && _sha(dest) == _sha(source)) {
+    // From an earlier, interrupted run, or staged by hand: keep it, but private.
+    makePrivate(dest);
+    return;
+  }
   // Written to a temporary file and renamed into place once verified, so an
   // interrupted copy never leaves a partial file that would block a rerun.
   FrkStore.writePrivateBytes(dest, File(source).readAsBytesSync(), expectedSha256: _sha(source));

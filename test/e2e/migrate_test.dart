@@ -107,10 +107,13 @@ void _tests() {
     final keystore = p.join(s.root, 'android-keys', 'demo', 'upload.p12');
     legacyApp('demo', keystore);
     Directory(storeDir('demo')).createSync(recursive: true);
-    File(keystore).copySync(p.join(storeDir('demo'), 'upload.p12'));
+    final staged = p.join(storeDir('demo'), 'upload.p12');
+    File(keystore).copySync(staged);
+    _chmod('644', staged);
     final r = s.frk(['migrate', '--yes']);
     expect(r.exitCode, 0, reason: output(r));
     expect(File(p.join(storeDir('demo'), 'signing.env')).existsSync(), isTrue);
+    expect(_mode(staged), 0x180, reason: 'a reused copy is made private');
   });
 
   test('a different file already in the store is not overwritten', () {
