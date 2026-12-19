@@ -5,8 +5,12 @@ This is a contributor's map of the code. For using frk, read the
 
 ## Principles
 
-- **Local first.** frk runs on the developer's machine. It needs no account,
-  sends no telemetry, never pushes and never uploads.
+- **Local first, publish on request.** frk runs on the developer's machine.
+  `frk build` and `frk release` are offline: they never contact a store and
+  never push. Getting a release into a store is a separate, explicit step,
+  `frk publish <provider>`, which only runs when asked, supports `--dry-run`
+  on every write and asks again before production changes. frk needs no frk
+  account and sends no telemetry.
 - **Refuse rather than guess.** Wrong config, a lower version, a dirty tree or
   a wrong signer stop the command with a message that says what to do. A
   target this machine can't build is refused, not skipped.

@@ -9,10 +9,12 @@ welcome.
   OS, the command you ran and its output. Never include real keystores or
   passwords.
 - **Features:** open an issue first, so we can agree on the scope before you
-  write code. frk deliberately stays small and local:
-  - it never pushes, uploads or contacts a service (apart from `git fetch`);
-  - it needs no account;
-  - it sends no telemetry.
+  write code. frk deliberately stays local by default:
+  - `frk build` and `frk release` never push, upload or contact a service
+    (apart from `git fetch`);
+  - store access lives only in explicit `frk publish <provider>` commands,
+    with `--dry-run` for every write and a second confirmation for production;
+  - it never pushes git, needs no frk account and sends no telemetry.
 
   Proposals that change that need a strong case.
 - **Security problems:** report them privately, as described in

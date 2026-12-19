@@ -4,8 +4,10 @@ frk is built for releasing from your own machine, but it also runs on CI. That
 is useful for quick builds on every pull request, and for `frk doctor` and
 `frk verify`. It needs no account or service of its own.
 
-frk never pushes or uploads. On CI that means a job that releases must push the
-commit and tag itself, and upload artefacts itself, if you want that.
+`frk build` and `frk release` never push or upload. On CI that means a job that
+releases must push the commit and tag itself. Uploading to a store is a
+separate, explicit `frk publish <provider>` step, being added in 0.3.0
+(Google Play first); until then, upload artefacts yourself.
 
 ## Quick builds on every pull request (GitHub Actions)
 

@@ -20,6 +20,15 @@ All notable changes to this package are documented here. The format follows
   Each problem names the command that fixes it. `frk doctor` does not run the
   fixes, which need `sudo` or a licence agreement.
 
+### Changed
+
+- frk's release principle now covers publishing. `frk build` and `frk release`
+  stay offline and never contact a store. Uploading to a store becomes a
+  separate, explicit `frk publish <provider>` step, with `--dry-run` for every
+  write and a second confirmation for production. frk still never pushes git,
+  needs no frk account and sends no telemetry. README, CONTRIBUTING and the
+  architecture and CI guides are updated to match.
+
 ## [0.2.0] - 2026-12-13
 
 Every 0.1.0 command and flag still works the same way.

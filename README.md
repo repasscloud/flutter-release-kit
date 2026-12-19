@@ -27,7 +27,8 @@
 
 **frk** is a command-line tool that builds, deploys and releases Flutter apps,
 the same way in every app. It runs on your own machine: no CI service, no cloud
-account, no telemetry. It never pushes or uploads for you.
+account, no telemetry. Building and releasing are offline; getting a release
+into a store is a separate step you ask for.
 
 ```console
 $ frk release patch web
@@ -216,8 +217,9 @@ The first line gives editors completion and validation. Every setting is in the
 - **Never exposed.** Passwords reach keytool and Gradle through environment
   variables, and bundletool through private temporary files. They never
   appear on a command line, in the output or in a release record.
-- **Never published by frk.** frk never pushes, uploads or contacts any service
-  except `git fetch --tags` (skip it with `--offline`).
+- **Never published by accident.** `frk build` and `frk release` never push,
+  upload or contact any service except `git fetch --tags` (skip it with
+  `--offline`). Store uploads only happen in an explicit `frk publish` command.
 
 ## Versioning rules
 
@@ -243,9 +245,11 @@ The first line gives editors completion and validation. Every setting is in the
 <summary><b>FAQ</b></summary>
 
 **Does frk upload to Google Play or the App Store?**
-No. frk produces verified, signed files and tells you where to upload them. The
-upload, and pushing the release commit and tag, are yours to do. That keeps
-frk free of store accounts and API keys.
+Not from `frk build` or `frk release`: they produce verified, signed files and
+never contact a store. Uploading is a separate, opt-in step, `frk publish
+<provider>`, being added in 0.3.0 (Google Play first, then App Store Connect).
+It previews every change with `--dry-run` and asks again before touching
+production. Pushing the release commit and tag stays yours to do.
 
 **Can I use my existing upload key?**
 Yes. Register it instead of running `frk keys init android`
