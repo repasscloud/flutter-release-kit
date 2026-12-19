@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../config.dart';
 import '../git.dart';
@@ -9,9 +10,11 @@ import '../manifest.dart';
 import '../output.dart';
 import '../publish/api_client.dart';
 import '../publish/google_play.dart';
+import '../publish/play_capabilities.dart';
 import '../publish/play_listing.dart';
 import '../secrets.dart';
 import '../shell.dart';
+import '../targets.dart';
 import '../version.dart';
 import 'verify.dart';
 
@@ -789,4 +792,163 @@ Future<int> publishGoogleListingApply(
     info('✓ ${changes.length} change(s) applied to the Google Play listing.');
     return 0;
   });
+}
+
+/// One line of `frk publish google check`.
+class PlayCheckItem {
+  PlayCheckItem(this.kind, this.id, this.status, this.message);
+
+  /// `input` (something frk needs locally) or `console` (a Play Console task).
+  final String kind;
+  final String id;
+
+  /// input: ok | blocking | note. console: done | not_applicable | outstanding | stale.
+  final String status;
+  final String message;
+
+  Map<String, Object?> toJson() => {'kind': kind, 'id': id, 'status': status, 'message': message};
+}
+
+/// Reads store/google/answers.yaml: task id → (status, matrix version).
+Map<String, ({String status, int matrix})> _readAnswers(String path, List<String> warnings) {
+  final file = File(path);
+  if (!file.existsSync()) return {};
+  final Object? doc;
+  try {
+    doc = loadYaml(file.readAsStringSync());
+  } on YamlException catch (e) {
+    throw FrkException('$path: ${e.message}');
+  }
+  if (doc == null) return {};
+  if (doc is! YamlMap || doc['schema_version'] != 1) {
+    throw FrkException('$path must be a mapping with schema_version: 1.');
+  }
+  final tasks = doc['tasks'];
+  if (tasks == null) return {};
+  if (tasks is! YamlMap) throw FrkException('$path: tasks must be a mapping.');
+  final known = {for (final t in playManualTasks) t.id};
+  final out = <String, ({String status, int matrix})>{};
+  for (final e in tasks.entries) {
+    final id = '${e.key}';
+    final v = e.value;
+    if (!known.contains(id)) {
+      warnings.add("$path: '$id' is not a task in capability matrix $playMatrixVersion; it is ignored.");
+      continue;
+    }
+    if (v is! YamlMap || v['status'] is! String || v['matrix'] is! int) {
+      throw FrkException('$path: tasks.$id needs status (done or not_applicable) and matrix (a number).');
+    }
+    final status = v['status'] as String;
+    if (status != 'done' && status != 'not_applicable') {
+      throw FrkException("$path: tasks.$id status must be done or not_applicable, not '$status'.");
+    }
+    out[id] = (status: status, matrix: v['matrix'] as int);
+  }
+  return out;
+}
+
+/// `frk publish google check`: what is still needed before releasing to
+/// Google Play. Offline: it reads only local files and contacts nothing.
+/// Console-only tasks are listed with the developer's own record of them
+/// from store/google/answers.yaml; frk never answers a declaration.
+int publishGoogleCheck({String? credentials, required bool json}) {
+  final cfg = loadConfig();
+  final android = cfg.android ?? (throw FrkException('android is not a target in release.yaml.'));
+  final items = <PlayCheckItem>[];
+  final warnings = <String>[];
+
+  try {
+    final account = resolveServiceAccount(explicitPath: credentials, play: android.play);
+    items.add(PlayCheckItem('input', 'credentials', 'ok', '${account.clientEmail} (${account.source})'));
+  } on FrkException catch (e) {
+    items.add(PlayCheckItem('input', 'credentials', 'blocking', e.message));
+  }
+
+  final git = Git(cfg.root);
+  final last = git.isRepo ? highestReleaseTag(git.tags()) : null;
+  if (last == null) {
+    items.add(PlayCheckItem('input', 'release', 'blocking', 'no release yet: run frk release vX.Y.Z'));
+  } else {
+    final dist = p.join(cfg.root, 'dist', 'v$last');
+    try {
+      final manifest = Manifest.read(dist);
+      final aab = manifest?.artifacts.where((a) => '${a['file']}'.endsWith('.aab')).firstOrNull;
+      final bundle = aab == null ? null : File(p.join(dist, '${aab['file']}'));
+      items.add(manifest == null
+          ? PlayCheckItem('input', 'release', 'blocking',
+              'v$last is tagged but dist/v$last/ has no release record; restore it, or release a new version')
+          : aab == null
+              ? PlayCheckItem('input', 'release', 'blocking',
+                  'dist/v$last/ holds no app bundle; add aab to android.release_artifacts and release again')
+              : !bundle!.existsSync()
+                  ? PlayCheckItem('input', 'release', 'blocking',
+                      'dist/v$last/${aab['file']} is in the release record but missing; restore it, or release again')
+                  : sha256Of(bundle.path) != aab['sha256']
+                      ? PlayCheckItem('input', 'release', 'blocking',
+                          'dist/v$last/${aab['file']} does not match its release record (SHA-256); run frk verify')
+                      : PlayCheckItem('input', 'release', 'ok', 'dist/v$last/${aab['file']} (SHA-256 matches)'));
+    } on FrkException catch (e) {
+      items.add(PlayCheckItem('input', 'release', 'blocking', e.message));
+    }
+  }
+
+  try {
+    final local = readLocalMetadata(cfg.root);
+    items.add(local == null
+        ? PlayCheckItem('input', 'listing', 'note',
+            'store/ is not set up; the listing is managed in Play Console (frk publish google listing pull)')
+        : PlayCheckItem('input', 'listing', 'ok', 'store/ is valid (${local.listings.length} languages)'));
+  } on FrkException catch (e) {
+    items.add(PlayCheckItem('input', 'listing', 'blocking', e.message));
+  }
+
+  final answersPath = p.join(cfg.root, 'store', 'google', 'answers.yaml');
+  final answers = _readAnswers(answersPath, warnings);
+  for (final task in playManualTasks) {
+    final a = answers[task.id];
+    final status = a == null
+        ? 'outstanding'
+        : a.matrix < playMatrixVersion
+            ? 'stale'
+            : a.status;
+    final message = switch (status) {
+      'outstanding' => '${task.title}: in Play Console, ${task.consolePath}',
+      'stale' => '${task.title}: recorded against matrix ${a!.matrix}; check it again in Play Console '
+          '(${task.consolePath})',
+      'not_applicable' => '${task.title}: not applicable (your record)',
+      _ => '${task.title}: done (your record)',
+    };
+    items.add(PlayCheckItem('console', task.id, status, message));
+  }
+
+  final blocking = items.where((i) => i.status == 'blocking').length;
+  final outstanding = items.where((i) => i.status == 'outstanding' || i.status == 'stale').length;
+  if (json) {
+    printJson({
+      'schema': 1,
+      'provider': 'google-play',
+      'package': android.applicationId,
+      'matrix_version': playMatrixVersion,
+      'blocking': blocking,
+      'outstanding': outstanding,
+      'items': [for (final i in items) i.toJson()],
+      'warnings': warnings,
+    });
+  } else {
+    step('Google Play readiness for ${android.applicationId} (offline; capability matrix $playMatrixVersion)');
+    info('Inputs frk needs:');
+    for (final i in items.where((i) => i.kind == 'input')) {
+      info('  ${switch (i.status) { 'ok' => '✓', 'note' => '·', _ => '✗' }} ${i.id}: ${i.message}');
+    }
+    info('\nPlay Console tasks the API cannot do (frk never answers these):');
+    for (final i in items.where((i) => i.kind == 'console')) {
+      info('  ${switch (i.status) { 'done' || 'not_applicable' => '✓', _ => '○' }} ${i.message}');
+    }
+    for (final w in warnings) {
+      warn(w);
+    }
+    info('\n$blocking blocking, $outstanding Play Console task(s) outstanding. Record a task you have done in '
+        'store/google/answers.yaml (see doc/play-capabilities.md). frk cannot confirm these with Google.');
+  }
+  return blocking == 0 && outstanding == 0 ? 0 : 1;
 }
