@@ -441,6 +441,8 @@ class PublishGoogleCommand extends FrkCommand {
     addSubcommand(PublishGoogleAuthCommand());
     addSubcommand(PublishGoogleTracksCommand());
     addSubcommand(PublishGoogleUploadCommand());
+    addSubcommand(PublishGooglePromoteCommand());
+    addSubcommand(PublishGoogleRolloutCommand());
   }
   @override
   final name = 'google';
@@ -549,6 +551,87 @@ class PublishGoogleUploadCommand extends FrkCommand {
       yes: args.flag('yes'),
       confirmProduction: args.option('confirm-production'),
     );
+  }
+}
+
+void _addTrackChangeOptions(ArgParser parser) => parser
+  ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+  ..addFlag('cancel-in-review',
+      negatable: false, help: 'If other changes are in review, cancel that review and resubmit them with these.')
+  ..addFlag('dry-run', negatable: false, help: 'Show the change; make none.')
+  ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask (not enough for production).')
+  ..addOption('confirm-production',
+      valueHelp: 'application-id', help: "Confirm a production change without being asked (the app's ID).");
+
+double? _percentOption(ArgResults args, String name, String usage) {
+  final value = args.option(name);
+  if (value == null) return null;
+  return double.tryParse(value.replaceAll('%', '')) ??
+      (throw UsageException('--$name must be a number, e.g. 10.', usage));
+}
+
+class PublishGooglePromoteCommand extends FrkCommand {
+  PublishGooglePromoteCommand() {
+    argParser
+      ..addOption('from',
+          valueHelp: 'track', mandatory: true, help: 'Track whose newest completed release is promoted.')
+      ..addOption('to', valueHelp: 'track', mandatory: true, help: 'Track it goes to.')
+      ..addOption('rollout', valueHelp: 'percent', help: 'Staged rollout to this percentage of users.')
+      ..addFlag('draft', negatable: false, help: 'As a draft, to finish in Play Console.');
+    _addTrackChangeOptions(argParser);
+  }
+  @override
+  final name = 'promote';
+  @override
+  final description = "Promote a track's newest completed release to another track (e.g. internal to production).";
+  @override
+  Future<int> run() async {
+    noPositional();
+    return publishGooglePromote(args.option('from')!, args.option('to')!,
+        percent: _percentOption(args, 'rollout', usage),
+        draft: args.flag('draft'),
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        yes: args.flag('yes'),
+        confirmProduction: args.option('confirm-production'),
+        cancelInReview: args.flag('cancel-in-review'));
+  }
+}
+
+class PublishGoogleRolloutCommand extends FrkCommand {
+  PublishGoogleRolloutCommand() {
+    argParser
+      ..addOption('percent', valueHelp: 'percent', help: 'Raise the staged rollout to this percentage.')
+      ..addFlag('halt', negatable: false, help: 'Stop the rollout reaching more users.')
+      ..addFlag('resume', negatable: false, help: 'Resume a halted rollout.')
+      ..addFlag('complete', negatable: false, help: 'Release to everyone.');
+    _addTrackChangeOptions(argParser);
+  }
+  @override
+  final name = 'rollout';
+  @override
+  final description = 'Change the staged rollout on a track: raise it, halt, resume or complete it.';
+  @override
+  String get invocation => 'frk publish google rollout [track] (--percent <n> | --halt | --resume | --complete)';
+  @override
+  Future<int> run() async {
+    final rest = args.rest;
+    if (rest.length > 1) throw UsageException('give one track.', usage);
+    final percent = _percentOption(args, 'percent', usage);
+    final actions = [
+      if (percent != null) RolloutAction.percent,
+      if (args.flag('halt')) RolloutAction.halt,
+      if (args.flag('resume')) RolloutAction.resume,
+      if (args.flag('complete')) RolloutAction.complete,
+    ];
+    if (actions.length != 1) throw UsageException('give one of --percent, --halt, --resume or --complete.', usage);
+    return publishGoogleRollout(rest.firstOrNull ?? 'production', actions.single,
+        percent: percent,
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        yes: args.flag('yes'),
+        confirmProduction: args.option('confirm-production'),
+        cancelInReview: args.flag('cancel-in-review'));
   }
 }
 

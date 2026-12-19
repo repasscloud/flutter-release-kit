@@ -67,6 +67,15 @@ frk publish google upload                  # internal track
 frk publish google upload --track production --rollout 10
 ```
 
+Later, without uploading again:
+
+```sh
+frk publish google promote --from internal --to production --rollout 10
+frk publish google rollout --percent 50     # production by default
+frk publish google rollout --halt           # stop it reaching more users
+frk publish google rollout --complete       # everyone
+```
+
 Production always needs a second confirmation: typing the application ID, or
 `--confirm-production <application-id>` on CI.
 

@@ -372,3 +372,251 @@ bool isProductionTrack(String track) => track == 'production' || track.endsWith(
 
 FrkException _missingTrack(String track) => FrkException("Google Play has no '$track' track for this app. "
     'Create it in Play Console first (a custom track needs its testers set up there); nothing was uploaded.');
+
+String _percent(double fraction) => _pct(fraction * 100);
+
+/// What a track change does, for the plan and the confirmation.
+class TrackChange {
+  TrackChange(this.track, this.releases, this.summary);
+  final String track;
+  final List<Map<String, Object?>> releases;
+  final List<String> summary;
+}
+
+/// Changes [track]: opens an edit, reads the tracks, lets [plan] decide the
+/// change, shows it, confirms it (production needs the application ID), and
+/// commits it. The edit is discarded on refusal or any failure.
+///
+/// --dry-run opens no edit (a new edit would invalidate one open elsewhere):
+/// it shows what is on [showTracks] now, and the real run shows the exact
+/// change before asking.
+Future<int> _changeTrack({
+  required String title,
+  required String track,
+  required List<String> showTracks,
+  required TrackChange Function(List<PlayTrack> tracks) plan,
+  String? credentials,
+  required bool dryRun,
+  required bool yes,
+  String? confirmProduction,
+  bool cancelInReview = false,
+  ApiClient? client,
+}) async {
+  final cfg = loadConfig();
+  final android = cfg.android ?? (throw FrkException('android is not a target in release.yaml.'));
+  final package = android.applicationId;
+  final account = resolveServiceAccount(explicitPath: credentials, play: android.play);
+  final http = client ?? ApiClient();
+  final api = PlayApi(PlayAuth(account, http), package);
+  String? edit;
+  var committed = false;
+  try {
+    if (dryRun) {
+      step('Dry run: would change the $track track of $package: $title');
+      final tracks = await readTrackReleases(api, showTracks);
+      for (final e in tracks.entries) {
+        if (e.value == null) {
+          info('  ${e.key}: no such track');
+          continue;
+        }
+        info('  ${e.key} now:${e.value!.isEmpty ? ' no releases' : ''}');
+        for (final r in e.value!) {
+          info('    ${r.state}: ${r.name ?? '(unnamed)'} (version code ${r.versionCodes.join(', ')})');
+        }
+      }
+      info('\nDry run: no edit was opened and nothing in Play Console changed. A real run shows the exact change '
+          'before asking.');
+      return 0;
+    }
+    // Refuse before opening an edit when there is no way to confirm.
+    if (isProductionTrack(track)) {
+      if (confirmProduction != null && confirmProduction != package) {
+        throw FrkException('--confirm-production must be the application ID, $package.');
+      }
+      if (confirmProduction == null && !stdin.hasTerminal) {
+        throw FrkException('production changes need confirming: add --confirm-production $package.');
+      }
+    } else if (!yes && !stdin.hasTerminal) {
+      throw FrkException('run with --yes to change it without being asked (or --dry-run first).');
+    }
+    edit = await api.insertEdit();
+    final change = plan([for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)]);
+    step('Changing the ${change.track} track of $package: $title');
+    for (final line in change.summary) {
+      info('  $line');
+    }
+    if (isProductionTrack(change.track)) {
+      _confirmProduction(package, confirmProduction);
+    } else if (!yes) {
+      if (!stdin.hasTerminal) {
+        throw FrkException('run with --yes to change it without being asked (or --dry-run first).');
+      }
+      final answer = prompt('Change the ${change.track} track? [y/N]', defaultValue: 'n');
+      if (!{'y', 'yes'}.contains(answer.toLowerCase())) {
+        info('Nothing changed.');
+        return 1;
+      }
+    }
+    await api.updateTrack(edit, change.track, change.releases);
+    await api.commitEdit(edit, cancelInReview: cancelInReview);
+    committed = true;
+    info('✓ The ${change.track} track is updated.');
+    return 0;
+  } finally {
+    if (edit != null && !committed) {
+      try {
+        await api.deleteEdit(edit);
+      } on ApiException {
+        // An uncommitted edit expires by itself.
+      }
+    }
+    if (client == null) http.close();
+  }
+}
+
+String _describe(PlayRelease r) => '${r.name ?? '(unnamed)'} (${r.status}'
+    '${r.userFraction == null ? '' : ' at ${_percent(r.userFraction!)}'}, version code ${r.versionCodes.join(', ')})';
+
+PlayTrack _track(List<PlayTrack> tracks, String name) =>
+    tracks.where((t) => t.name == name).firstOrNull ??
+    (throw FrkException("Google Play has no '$name' track for this app "
+        "(tracks: ${tracks.map((t) => t.name).join(', ')})."));
+
+int _highestCode(PlayRelease r) => r.versionCodes.map(int.tryParse).whereType<int>().fold(0, (a, b) => a > b ? a : b);
+
+/// What `frk publish google rollout` does to a staged rollout.
+enum RolloutAction { percent, halt, resume, complete }
+
+/// The track's releases after [action] on its staged rollout.
+TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction action, {double? percent}) {
+  final track = _track(tracks, trackName);
+  final staged = track.releases.where((r) => r.status == 'inProgress' || r.status == 'halted').toList();
+  if (staged.isEmpty) {
+    throw FrkException("the $trackName track has no staged rollout (releases: "
+        "${track.releases.isEmpty ? 'none' : track.releases.map(_describe).join('; ')}).");
+  }
+  final current = staged.single;
+  final others = track.releases.where((r) => !identical(r, current)).toList();
+  final Map<String, Object?> updated;
+  final summary = <String>['now:   ${_describe(current)}'];
+  switch (action) {
+    case RolloutAction.percent:
+      final fraction = percent! / 100;
+      if (current.userFraction != null && fraction < current.userFraction!) {
+        throw FrkException('a staged rollout cannot be reduced (it is at ${_percent(current.userFraction!)}); '
+            'halt it instead.');
+      }
+      updated = {...current.raw, 'status': 'inProgress', 'userFraction': fraction};
+      summary.add('after: ${current.status == 'halted' ? 'resumed and ' : ''}at ${_percent(fraction)} of users');
+    case RolloutAction.halt:
+      if (current.status == 'halted') throw FrkException('the $trackName rollout is already halted.');
+      updated = {...current.raw, 'status': 'halted'};
+      summary.add('after: halted; users who have it keep it, nobody new gets it');
+    case RolloutAction.resume:
+      if (current.status != 'halted') throw FrkException('the $trackName rollout is not halted.');
+      updated = {...current.raw, 'status': 'inProgress'};
+      summary.add('after: resumed at ${_percent(current.userFraction ?? 0)} of users');
+    case RolloutAction.complete:
+      updated = {...current.raw, 'status': 'completed'}..remove('userFraction');
+      summary.add('after: completed, for all users');
+  }
+  // A completed release supersedes the old completed one; otherwise keep it.
+  final keep = action == RolloutAction.complete ? <PlayRelease>[] : others.where((r) => r.status == 'completed');
+  for (final r in others.where((r) => !keep.contains(r))) {
+    summary.add('replaces: ${_describe(r)}');
+  }
+  return TrackChange(trackName, [updated, for (final r in keep) r.raw], summary);
+}
+
+/// The [to] track's releases after promoting [from]'s newest completed
+/// release, as a full release, a staged rollout or a draft.
+TrackChange planPromote(List<PlayTrack> tracks, String from, String to, {double? percent, bool draft = false}) {
+  if (from == to) throw FrkException('--from and --to are the same track.');
+  final source = _track(tracks, from);
+  final completed = source.releases.where((r) => r.status == 'completed').toList()
+    ..sort((a, b) => _highestCode(b) - _highestCode(a));
+  if (completed.isEmpty) {
+    throw FrkException('the $from track has no completed release to promote.');
+  }
+  final release = completed.first;
+  // Standard tracks always exist (an empty one may not be listed); only a
+  // custom track can be missing.
+  final target = tracks.where((t) => t.name == to).firstOrNull ??
+      (standardTracks.contains(to)
+          ? PlayTrack(to, const [])
+          : throw FrkException("Google Play has no '$to' track for this app. Create it in Play Console first; "
+              'nothing was changed.'));
+  final status = draft ? 'draft' : (percent != null ? 'inProgress' : 'completed');
+  final copy = <String, Object?>{
+    if (release.name != null) 'name': release.name,
+    'versionCodes': release.versionCodes,
+    'status': status,
+    if (percent != null) 'userFraction': percent / 100,
+    if (release.raw['releaseNotes'] != null) 'releaseNotes': release.raw['releaseNotes'],
+  };
+  if (target.releases.any((r) => r.versionCodes.join(',') == release.versionCodes.join(','))) {
+    throw FrkException('version code ${release.versionCodes.join(', ')} is already on the $to track.');
+  }
+  final planned = plannedTrackReleases(target, copy);
+  final summary = [
+    'promotes: ${_describe(release)} from $from',
+    'as:       $status${percent == null ? '' : ' to ${_percent(percent / 100)} of users'}',
+    for (final r in planned.skip(1)) 'keeps:    ${_describe(PlayRelease.fromJson(r))}',
+    for (final r in target.releases)
+      if (!planned.skip(1).any((k) => identical(k, r.raw))) 'replaces: ${_describe(r)}',
+  ];
+  return TrackChange(to, planned, summary);
+}
+
+/// `frk publish google rollout <track>`: change a staged rollout.
+Future<int> publishGoogleRollout(String track, RolloutAction action,
+    {double? percent,
+    String? credentials,
+    required bool dryRun,
+    required bool yes,
+    String? confirmProduction,
+    bool cancelInReview = false}) {
+  if (action == RolloutAction.percent && (percent == null || percent <= 0 || percent >= 100)) {
+    throw FrkException('--percent is above 0 and below 100; use --complete for everyone.');
+  }
+  return _changeTrack(
+      title: switch (action) {
+        RolloutAction.percent => 'rollout to ${_percent(percent! / 100)}',
+        RolloutAction.halt => 'halt the rollout',
+        RolloutAction.resume => 'resume the rollout',
+        RolloutAction.complete => 'complete the rollout',
+      },
+      track: track,
+      showTracks: [track],
+      plan: (tracks) => planRollout(tracks, track, action, percent: percent),
+      credentials: credentials,
+      dryRun: dryRun,
+      yes: yes,
+      confirmProduction: confirmProduction,
+      cancelInReview: cancelInReview);
+}
+
+/// `frk publish google promote --from <track> --to <track>`.
+Future<int> publishGooglePromote(String from, String to,
+    {double? percent,
+    bool draft = false,
+    String? credentials,
+    required bool dryRun,
+    required bool yes,
+    String? confirmProduction,
+    bool cancelInReview = false}) {
+  if (percent != null && (percent <= 0 || percent >= 100)) {
+    throw FrkException('--rollout is a percentage above 0 and below 100 (leave it out for everyone).');
+  }
+  if (percent != null && draft) throw FrkException('--draft and --rollout cannot be used together.');
+  return _changeTrack(
+      title: 'promote from $from',
+      track: to,
+      showTracks: [from, to],
+      plan: (tracks) => planPromote(tracks, from, to, percent: percent, draft: draft),
+      credentials: credentials,
+      dryRun: dryRun,
+      yes: yes,
+      confirmProduction: confirmProduction,
+      cancelInReview: cancelInReview);
+}

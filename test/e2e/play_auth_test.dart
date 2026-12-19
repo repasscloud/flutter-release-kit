@@ -682,4 +682,182 @@ void _tests() {
       expect(requests, isEmpty);
     });
   });
+
+  group('frk publish google promote and rollout', () {
+    late String edits;
+    late List<Object?> tracks;
+
+    setUp(() {
+      edits = '/androidpublisher/v3/applications/$_package/edits';
+      tracks = [
+        {
+          'track': 'internal',
+          'releases': [
+            {
+              'name': '1.1.0',
+              'versionCodes': ['11'],
+              'status': 'completed',
+              'releaseNotes': [
+                {'language': 'en-US', 'text': 'New.'}
+              ]
+            }
+          ]
+        },
+        {
+          'track': 'production',
+          'releases': [
+            {
+              'name': '1.0.1',
+              'versionCodes': ['10'],
+              'status': 'inProgress',
+              'userFraction': 0.2
+            },
+            {
+              'name': '1.0.0',
+              'versionCodes': ['9'],
+              'status': 'completed'
+            },
+          ]
+        },
+      ];
+      routes['GET $edits/edit-1/tracks'] = (200, {'tracks': tracks});
+      for (final t in ['internal', 'beta', 'production']) {
+        routes['PUT $edits/edit-1/tracks/$t'] = (200, {});
+      }
+      routes['POST $edits/edit-1:commit'] = (200, {'id': 'edit-1'});
+    });
+
+    List<Object?> releasesSent(String track) =>
+        (jsonDecode(requests.singleWhere((r) => r.startsWith('PUT $edits/edit-1/tracks/$track')).split(' body=').last)
+            as Map)['releases'] as List;
+
+    bool committed() => requests.any((r) => r.contains(':commit'));
+
+    test('promote copies the newest completed release, with its notes, and commits', () async {
+      final r = await run(['publish', 'google', 'promote', '--from', 'internal', '--to', 'beta', '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(releasesSent('beta'), [
+        {
+          'name': '1.1.0',
+          'versionCodes': ['11'],
+          'status': 'completed',
+          'releaseNotes': [
+            {'language': 'en-US', 'text': 'New.'}
+          ]
+        }
+      ]);
+      expect(committed(), isTrue);
+    });
+
+    test('promote to production as a staged rollout keeps the completed release and needs confirming', () async {
+      var r = await run(
+          ['publish', 'google', 'promote', '--from', 'internal', '--to', 'production', '--rollout', '5', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--confirm-production'));
+      expect(committed(), isFalse);
+      r = await run([
+        'publish',
+        'google',
+        'promote',
+        '--from',
+        'internal',
+        '--to',
+        'production',
+        '--rollout',
+        '5',
+        '--confirm-production',
+        _package,
+      ]);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = releasesSent('production');
+      expect(sent, hasLength(2));
+      expect((sent[0] as Map)['status'], 'inProgress');
+      expect((sent[0] as Map)['userFraction'], 0.05);
+      expect((sent[1] as Map)['name'], '1.0.0');
+      expect('${r.stdout}', contains('replaces: 1.0.1 (inProgress at 20%, version code 10)'));
+    });
+
+    test('promote and rollout --dry-run open no edit', () async {
+      final releases = '/androidpublisher/v3/applications/$_package/tracks';
+      for (final t in ['internal', 'alpha', 'beta', 'production']) {
+        routes['GET $releases/$t/releases'] = (200, {});
+      }
+      var r = await run(['publish', 'google', 'promote', '--from', 'internal', '--to', 'beta', '--dry-run']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('internal now: no releases'));
+      r = await run(['publish', 'google', 'rollout', '--complete', '--dry-run']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('production now'));
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+    });
+
+    test('a production change that cannot be confirmed is refused before opening an edit', () async {
+      for (final args in [
+        ['rollout', '--halt', '--yes'],
+        ['rollout', 'wear:production', '--halt', '--yes'],
+        ['promote', '--from', 'internal', '--to', 'automotive:production', '--yes'],
+      ]) {
+        final r = await run(['publish', 'google', ...args]);
+        expect(r.exitCode, isNot(0), reason: '$args');
+        expect('${r.stderr}', contains('--confirm-production'), reason: '$args');
+      }
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+    });
+
+    test('promote to a track Play does not have is refused without committing', () async {
+      final r = await run(['publish', 'google', 'promote', '--from', 'internal', '--to', 'qa-team', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains("no 'qa-team' track"), reason: output(r));
+      expect(committed(), isFalse);
+    });
+
+    test('rollout raises, halts, resumes and completes the staged release', () async {
+      final confirm = ['--confirm-production', _package];
+      var r = await run(['publish', 'google', 'rollout', '--percent', '50', ...confirm]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(releasesSent('production'), [
+        {
+          'name': '1.0.1',
+          'versionCodes': ['10'],
+          'status': 'inProgress',
+          'userFraction': 0.5
+        },
+        {
+          'name': '1.0.0',
+          'versionCodes': ['9'],
+          'status': 'completed'
+        },
+      ]);
+
+      requests.clear();
+      r = await run(['publish', 'google', 'rollout', 'production', '--halt', ...confirm]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((releasesSent('production')[0] as Map)['status'], 'halted');
+
+      requests.clear();
+      r = await run(['publish', 'google', 'rollout', '--complete', ...confirm]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(releasesSent('production'), [
+        {
+          'name': '1.0.1',
+          'versionCodes': ['10'],
+          'status': 'completed'
+        }
+      ]);
+      expect('${r.stdout}', contains('replaces: 1.0.0 (completed, version code 9)'));
+    });
+
+    test('rollout refuses to reduce, to resume what is not halted, and a track with no staged release', () async {
+      final confirm = ['--confirm-production', _package];
+      var r = await run(['publish', 'google', 'rollout', '--percent', '10', ...confirm]);
+      expect('${r.stderr}', contains('cannot be reduced'), reason: output(r));
+      r = await run(['publish', 'google', 'rollout', '--resume', ...confirm]);
+      expect('${r.stderr}', contains('is not halted'));
+      r = await run(['publish', 'google', 'rollout', 'internal', '--complete', '--yes']);
+      expect('${r.stderr}', contains('no staged rollout'));
+      r = await run(['publish', 'google', 'rollout', '--halt', '--complete', '--yes']);
+      expect(r.exitCode, 2, reason: 'usage error');
+      expect(committed(), isFalse);
+    });
+  });
 }
