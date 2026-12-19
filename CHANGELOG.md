@@ -35,6 +35,13 @@ All notable changes to this package are documented here. The format follows
   every copy (SHA-256, then the key opens with the same certificate) and only
   then switches to it. Nothing is moved or deleted; `frk migrate --cleanup`
   removes migrated old settings folders but never a keystore.
+- `frk keys status` lists every keystore, certificate, provisioning profile,
+  `.p12` and service-account key in the store with its owner, fingerprint and
+  expiry. `frk keys import apple|google --team <id>` copies existing files into
+  the store (the originals stay; `.p8` keys stay where Apple's tools look).
+- `frk doctor` checks the frk store: layout version, private permissions for
+  every file (`--fix` corrects them), team certificates and profiles expired
+  or expiring within 30 days, and frk 0.2 settings not yet migrated.
 - Android signing settings can name their passwords as secret references
   (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,

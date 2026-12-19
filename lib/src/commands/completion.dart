@@ -61,6 +61,7 @@ class CompletionModel {
     'release': ['patch', 'minor', 'major', ..._targets],
     'completion': completionShells,
     'keys init': ['android'],
+    'keys import': ['apple', 'google'],
   };
 
   factory CompletionModel.from(CommandRunner<int> runner) {

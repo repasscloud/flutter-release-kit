@@ -9,6 +9,7 @@ import 'commands/doctor.dart';
 import 'commands/init.dart';
 import 'commands/install.dart';
 import 'commands/keys.dart';
+import 'commands/keys_store.dart';
 import 'commands/migrate.dart';
 import 'commands/release.dart';
 import 'commands/secrets.dart';
@@ -226,6 +227,8 @@ class VersionCommand extends FrkCommand {
 class KeysCommand extends FrkCommand {
   KeysCommand() {
     addSubcommand(KeysInitCommand());
+    addSubcommand(KeysStatusCommand());
+    addSubcommand(KeysImportCommand());
   }
   @override
   final name = 'keys';
@@ -378,6 +381,44 @@ class MigrateCommand extends FrkCommand {
       return migrateCleanup(yes: args.flag('yes'));
     }
     return migrate(dryRun: args.flag('dry-run'), yes: args.flag('yes'));
+  }
+}
+
+class KeysStatusCommand extends FrkCommand {
+  KeysStatusCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'status';
+  @override
+  final description = 'List every key, certificate, profile and credential in the frk store, with expiry dates.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return keysStatus(json: Output.json);
+  }
+}
+
+class KeysImportCommand extends FrkCommand {
+  KeysImportCommand() {
+    argParser
+      ..addOption('team', valueHelp: 'id', help: 'The team the files belong to, e.g. your Apple team ID (required).')
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be copied; change nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask for confirmation.');
+  }
+  @override
+  final name = 'import';
+  @override
+  final description = 'Copy existing Apple certificates and profiles, or a Google Play service-account key, into the '
+      'frk store (the originals stay).';
+  @override
+  String get invocation => 'frk keys import apple|google --team <id> <file>... [--dry-run] [--yes]';
+  @override
+  Future<int> run() async {
+    if (rest.isEmpty || !importExtensions.containsKey(rest.first)) usageException('use: $invocation');
+    final team = args.option('team') ?? (throw UsageException('--team is required.', usage));
+    return keysImport(rest.first, team, rest.sublist(1), dryRun: args.flag('dry-run'), yes: args.flag('yes'));
   }
 }
 

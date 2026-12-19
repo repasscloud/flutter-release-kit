@@ -80,6 +80,9 @@ Checks:
   names the command that fixes it. frk never runs these fixes itself;
 - `release.yaml` and the pubspec version;
 - the Gradle snippet;
+- the frk store: its layout version, that every file is private, team
+  certificates and profiles that have expired or expire within 30 days, and
+  frk 0.2 settings that `frk migrate` has not copied yet;
 - that the signing key opens and matches `upload_cert_sha256`;
 - how long the upload certificate is still valid;
 - the permissions of key folders (700) and files (600);
@@ -104,6 +107,39 @@ settings file `~/.config/frk/apps/<app>/android/signing.env`. It never
 overwrites a key, including one set up by frk 0.2 in
 `~/.config/flutter-release/<app>/`. To use a key you already have, see guide
 part 3.3. Where the store is: [storage.md](storage.md).
+
+## frk keys status
+
+```
+frk keys status [--json]
+```
+
+Lists everything in the frk store: each app's Android keystore (opened with
+its settings, so a wrong password shows up here), and each team's
+certificates, provisioning profiles, `.p12` files and Google Play
+service-account keys. For each it shows the owner, SHA-256 fingerprint, expiry
+date and the app or team it belongs to. Status is `ok`, `expiring` (within 30
+days), `expired`, `problem` or `unknown` (a `.p12` is password-protected, and a
+profile can only be read on macOS). It exits 1 when anything is expired or has
+a problem. It never shows a private key or password.
+
+## frk keys import
+
+```
+frk keys import apple --team <id> <file>... [--dry-run] [--yes]
+frk keys import google --team <id> <service-account.json> [--dry-run] [--yes]
+```
+
+Copies files you already have into the frk store: Apple certificates (`.p12`,
+`.cer`, `.crt`, `.pem`) and provisioning profiles (`.mobileprovision`,
+`.provisionprofile`) into `teams/<id>/apple/`, and a Google Play
+service-account key into `teams/<id>/google/`. Use your Apple team ID as `<id>`.
+Each copy is private (600) and checked by SHA-256; the originals are not moved
+or deleted, and a different file already in the store is never overwritten. It
+asks first unless you pass `--yes`.
+
+App Store Connect API keys (`.p8`) are refused: they stay in
+`~/.appstoreconnect/private_keys/`, where Apple's tools look for them.
 
 ## frk secrets
 
