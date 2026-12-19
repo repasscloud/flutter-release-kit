@@ -215,6 +215,108 @@ class PlayApi {
       _call('DELETE', 'edits/${Uri.encodeComponent(editId)}', what: 'discarding the Play edit');
 }
 
+/// One release on a Play track, as the API reports it.
+class PlayRelease {
+  PlayRelease({required this.status, required this.versionCodes, this.name, this.userFraction});
+
+  factory PlayRelease.fromJson(Map<String, Object?> json) => PlayRelease(
+        status: (json['status'] as String?) ?? 'unknown',
+        versionCodes: [for (final v in (json['versionCodes'] as List?) ?? const []) '$v'],
+        name: json['name'] as String?,
+        userFraction: (json['userFraction'] as num?)?.toDouble(),
+      );
+
+  /// `completed`, `inProgress` (staged rollout), `halted` or `draft`.
+  final String status;
+  final List<String> versionCodes;
+  final String? name;
+
+  /// The staged-rollout fraction (0–1) of an `inProgress` or `halted` release.
+  final double? userFraction;
+
+  Map<String, Object?> toJson() => {
+        'status': status,
+        'version_codes': versionCodes,
+        if (name != null) 'name': name,
+        if (userFraction != null) 'user_fraction': userFraction,
+      };
+}
+
+/// A Play track and its releases.
+class PlayTrack {
+  PlayTrack(this.name, this.releases);
+
+  factory PlayTrack.fromJson(Map<String, Object?> json) => PlayTrack(
+        (json['track'] as String?) ?? '?',
+        [for (final r in (json['releases'] as List?) ?? const []) PlayRelease.fromJson((r as Map).cast())],
+      );
+
+  final String name;
+  final List<PlayRelease> releases;
+
+  Map<String, Object?> toJson() => {
+        'track': name,
+        'releases': [for (final r in releases) r.toJson()]
+      };
+}
+
+/// The tracks every app has, in release order.
+const standardTracks = ['internal', 'alpha', 'beta', 'production'];
+
+/// A release as `applications.tracks.releases.list` reports it (no edit).
+class PlayReleaseSummary {
+  PlayReleaseSummary(this.name, this.state, this.versionCodes);
+
+  factory PlayReleaseSummary.fromJson(Map<String, Object?> json) => PlayReleaseSummary(
+        json['releaseName'] as String?,
+        _state(json['releaseLifecycleState'] as String?),
+        [
+          for (final a in (json['activeArtifacts'] as List?) ?? const [])
+            if (a is Map && a['versionCode'] != null) '${a['versionCode']}'
+        ],
+      );
+
+  final String? name;
+
+  /// draft, not sent for review, in review, approved (not published),
+  /// rejected, published (including staged and halted rollouts), or unknown.
+  final String state;
+  final List<String> versionCodes;
+
+  static String _state(String? s) => switch (s) {
+        'RELEASE_LIFECYCLE_STATE_DRAFT' => 'draft',
+        'RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW' => 'not sent for review',
+        'RELEASE_LIFECYCLE_STATE_IN_REVIEW' => 'in review',
+        'RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED' => 'approved, not published',
+        'RELEASE_LIFECYCLE_STATE_NOT_APPROVED' => 'rejected',
+        'RELEASE_LIFECYCLE_STATE_PUBLISHED' => 'published',
+        _ => 'unknown',
+      };
+
+  Map<String, Object?> toJson() => {if (name != null) 'name': name, 'state': state, 'version_codes': versionCodes};
+}
+
+/// The releases on [tracks], read without an edit, so an edit open elsewhere
+/// (an upload in progress) is not invalidated. Standard tracks are read
+/// first: every app has them, so a 404 there means the app itself is unknown
+/// and is reported as such. A custom track Google does not know maps to null.
+Future<Map<String, List<PlayReleaseSummary>?>> readTrackReleases(PlayApi api, List<String> tracks) async {
+  final ordered = [
+    ...tracks.where(standardTracks.contains),
+    ...tracks.where((t) => !standardTracks.contains(t)),
+  ];
+  final read = <String, List<PlayReleaseSummary>?>{};
+  for (final t in ordered) {
+    try {
+      read[t] = [for (final r in await api.listReleases(t)) PlayReleaseSummary.fromJson(r)];
+    } on ApiException catch (e) {
+      if (e.statusCode != 404 || standardTracks.contains(t)) rethrow;
+      read[t] = null;
+    }
+  }
+  return {for (final t in tracks) t: read[t]};
+}
+
 /// What to do about a failed Play API call.
 String playHint(ApiException e, String packageName, String clientEmail) {
   final message = e.message.toLowerCase();

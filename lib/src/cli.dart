@@ -439,6 +439,7 @@ class PublishCommand extends FrkCommand {
 class PublishGoogleCommand extends FrkCommand {
   PublishGoogleCommand() {
     addSubcommand(PublishGoogleAuthCommand());
+    addSubcommand(PublishGoogleTracksCommand());
   }
   @override
   final name = 'google';
@@ -473,6 +474,28 @@ class PublishGoogleAuthValidateCommand extends FrkCommand {
     noPositional();
     Output.json = args.flag('json');
     return publishGoogleAuthValidate(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishGoogleTracksCommand extends FrkCommand {
+  PublishGoogleTracksCommand() {
+    argParser
+      ..addOption('credentials',
+          valueHelp: 'key.json',
+          help: 'Service-account key to use (default: FRK_PLAY_SERVICE_ACCOUNT, then android.play in release.yaml).')
+      ..addMultiOption('track', valueHelp: 'name', help: 'Also show this custom track (repeatable).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'tracks';
+  @override
+  final description = 'Show the releases on each Google Play track. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleTracks(
+        credentials: args.option('credentials'), extraTracks: args.multiOption('track'), json: Output.json);
   }
 }
 

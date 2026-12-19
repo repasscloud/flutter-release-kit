@@ -107,13 +107,15 @@ void _tests() {
     Process.runSync('chmod', ['600', key.path]);
   });
 
-  Future<ProcessResult> validate([List<String> extra = const [], Map<String, String> env = const {}]) async {
-    final process = await s
-        .startFrk(['publish', 'google', 'auth', 'validate', ...extra], env: {'FRK_PLAY_API_URL': base(), ...env});
+  Future<ProcessResult> run(List<String> args, [Map<String, String> env = const {}]) async {
+    final process = await s.startFrk(args, env: {'FRK_PLAY_API_URL': base(), ...env});
     final out = process.stdout.transform(utf8.decoder).join();
     final err = process.stderr.transform(utf8.decoder).join();
     return ProcessResult(process.pid, await process.exitCode, await out, await err);
   }
+
+  Future<ProcessResult> validate([List<String> extra = const [], Map<String, String> env = const {}]) =>
+      run(['publish', 'google', 'auth', 'validate', ...extra], env);
 
   void expectNoSecrets(ProcessResult r) {
     final all = '${r.stdout}${r.stderr}';
@@ -231,5 +233,103 @@ void _tests() {
     final r = await validate([], {'FRK_PLAY_API_URL': 'http://example.com/'});
     expect(r.exitCode, 1);
     expect('${r.stderr}', contains('must be an https: address'));
+  });
+
+  group('frk publish google tracks', () {
+    String releasesPath(String track) => 'GET /androidpublisher/v3/applications/$_package/tracks/$track/releases';
+
+    setUp(() {
+      routes[releasesPath('internal')] = (
+        200,
+        {
+          'releases': [
+            {
+              'releaseName': '1.5.0-rc1',
+              'activeArtifacts': [
+                {'versionCode': 150}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            }
+          ]
+        }
+      );
+      routes[releasesPath('alpha')] = (200, {});
+      routes[releasesPath('beta')] = (200, {'releases': []});
+      routes[releasesPath('production')] = (
+        200,
+        {
+          'releases': [
+            {
+              'releaseName': '1.4.0',
+              'activeArtifacts': [
+                {'versionCode': 140}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_IN_REVIEW'
+            },
+            {
+              'releaseName': '1.3.2',
+              'activeArtifacts': [
+                {'versionCode': 132}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            },
+          ]
+        }
+      );
+      routes[releasesPath('qa-team')] = (200, {'releases': []});
+    });
+
+    test('lists the standard tracks in order without opening an edit', () async {
+      final r = await run(['publish', 'google', 'tracks']);
+      expect(r.exitCode, 0, reason: output(r));
+      final out = '${r.stdout}';
+      expect(out, contains('internal:\n    published: 1.5.0-rc1 (version code 150)'));
+      expect(out,
+          contains('production:\n    in review: 1.4.0 (version code 140)\n    published: 1.3.2 (version code 132)'));
+      expect(out, contains('alpha: no releases'));
+      expect(out.indexOf('internal'), lessThan(out.indexOf('production:')));
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+      expectNoSecrets(r);
+    });
+
+    test('--track adds a custom track; an unknown one is reported, --json', () async {
+      routes.remove(releasesPath('qa-team'));
+      final r = await run(['publish', 'google', 'tracks', '--track', 'qa-team', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      final tracks = (jsonDecode('${r.stdout}') as Map)['tracks'] as List;
+      expect([for (final t in tracks) (t as Map)['track']], ['internal', 'alpha', 'beta', 'production', 'qa-team']);
+      expect(tracks.last, {'track': 'qa-team', 'exists': false, 'releases': []});
+      expect(((tracks.first as Map)['releases'] as List).single, {
+        'name': '1.5.0-rc1',
+        'state': 'published',
+        'version_codes': ['150']
+      });
+    });
+
+    test('an unknown app is an error, not a list of missing tracks', () async {
+      for (final t in ['internal', 'alpha', 'beta', 'production']) {
+        routes[releasesPath(t)] = (
+          404,
+          {
+            'error': {'code': 404, 'status': 'NOT_FOUND', 'message': 'Package not found: $_package.'}
+          }
+        );
+      }
+      final r = await run(['publish', 'google', 'tracks', '--json']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('first upload of a new app must be made in Play Console'), reason: output(r));
+    });
+
+    test('a permission error is explained', () async {
+      routes[releasesPath('internal')] = (
+        403,
+        {
+          'error': {'code': 403, 'message': 'The caller does not have permission'}
+        }
+      );
+      final r = await run(['publish', 'google', 'tracks']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('Users and permissions'), reason: output(r));
+    });
   });
 }
