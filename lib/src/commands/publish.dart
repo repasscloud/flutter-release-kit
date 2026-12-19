@@ -958,29 +958,40 @@ int publishGoogleCheck({String? credentials, required bool json}) {
 /// reads the app with it. Read-only.
 Future<int> publishAppleAuthValidate({String? team, required bool json, ApiClient? client}) async {
   final cfg = loadConfig();
-  final settings = cfg.appStore[Target.ios] ?? cfg.appStore[Target.macos];
-  final key = resolveAscKey(team: team ?? settings?.team);
-  final bundleId = settings?.bundleId;
+  // ios and macos may name different apps (and teams): check each one.
+  final targets = [
+    for (final t in [Target.ios, Target.macos])
+      if (cfg.appStore[t] != null) (target: t, settings: cfg.appStore[t]!),
+  ];
+  final jobs = targets.isEmpty ? [(target: null, settings: const AppStoreConfig())] : targets;
   final http = client ?? ApiClient();
   try {
     if (!json) {
-      step('Checking App Store Connect access${bundleId == null ? '' : ' for $bundleId'}');
+      step('Checking App Store Connect access');
       info('Read-only: frk signs a 20-minute token in memory and lists apps. Nothing in App Store Connect changes.');
     }
-    final checks = await validateAscAccess(key, bundleId, http);
-    final ok = checks.every((c) => c.ok);
-    if (json) {
-      printJson({
-        'schema': 1,
-        'provider': 'app-store-connect',
+    final results = <Map<String, Object?>>[];
+    var ok = true;
+    for (final job in jobs) {
+      final bundleId = job.settings.bundleId;
+      final key = resolveAscKey(team: team ?? job.settings.team);
+      final checks = await validateAscAccess(key, bundleId, http);
+      ok = ok && checks.every((c) => c.ok);
+      results.add({
+        if (job.target != null) 'target': job.target!.name,
         if (bundleId != null) 'bundle_id': bundleId,
-        'ok': ok,
         'checks': [for (final c in checks) c.toJson()],
       });
-    } else {
-      for (final c in checks) {
-        info('  ${c.ok ? '✓' : '✗'} ${c.name}: ${c.message}');
+      if (!json) {
+        if (jobs.length > 1) info('${job.target!.name}${bundleId == null ? '' : ' ($bundleId)'}:');
+        for (final c in checks) {
+          info('  ${c.ok ? '✓' : '✗'} ${c.name}: ${c.message}');
+        }
       }
+    }
+    if (json) {
+      printJson({'schema': 1, 'provider': 'app-store-connect', 'ok': ok, 'apps': results});
+    } else {
       info(ok
           ? "\nThe key works. Whether it may submit for review depends on its role (App Manager or Admin), which "
               "the API doesn't report."

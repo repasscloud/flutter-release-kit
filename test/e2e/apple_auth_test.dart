@@ -106,7 +106,7 @@ void _tests() {
     final r = await validate();
     expect(r.exitCode, 0, reason: output(r));
     expect('${r.stdout}', contains('can read Demo ($_bundle, Apple ID 6450000001)'));
-    expect(requests, ['GET /v1/apps?filter[bundleId]=$_bundle&fields[apps]=bundleId,name&limit=2']);
+    expect(requests, ['GET /v1/apps?filter[bundleId]=$_bundle&fields[apps]=bundleId,name&limit=200']);
 
     final auth = headers.single.value('authorization')!;
     expect(auth, startsWith('Bearer '));
@@ -150,8 +150,34 @@ void _tests() {
     final doc = jsonDecode('${r.stdout}') as Map<String, Object?>;
     expect(doc['ok'], isTrue);
     expect(doc['provider'], 'app-store-connect');
-    expect((doc['checks'] as List).map((c) => (c as Map)['check']), ['credentials', 'sign-in', 'app access']);
-    expect('${((doc['checks'] as List)[0] as Map)['message']}', contains('ZZZ999YYYX (APP_STORE_CONNECT_*'));
+    final checks = ((doc['apps'] as List).single as Map)['checks'] as List;
+    expect(checks.map((c) => (c as Map)['check']), ['credentials', 'sign-in', 'app access']);
+    expect('${(checks[0] as Map)['message']}', contains('ZZZ999YYYX (APP_STORE_CONNECT_*'));
+  });
+
+  test('ios and macos apps are each checked, and an exact bundle ID is required', () async {
+    s.write(
+        'release.yaml',
+        'app: demo\ntargets: [web, ios, macos]\nios:\n  app_store:\n    team: acme\n    bundle_id: $_bundle\n'
+            'macos:\n  app_store:\n    team: acme\n    bundle_id: $_bundle.mac\n');
+    final r = await validate(['--json']);
+    expect(r.exitCode, 1, reason: 'only the iOS app exists on the fake server');
+    final apps = (jsonDecode('${r.stdout}') as Map)['apps'] as List;
+    expect(apps.map((a) => (a as Map)['target']), ['ios', 'macos']);
+    expect(((apps[1] as Map)['checks'] as List).last, containsPair('ok', false));
+    expect(requests, hasLength(2));
+  });
+
+  test('a key that is not a P-256 EC key is refused before contacting Apple', () async {
+    final dir = Directory.systemTemp.createTempSync('frk-rsa');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final rsa = Process.runSync('openssl', ['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048']);
+    final key = File(p.join(home, '.appstoreconnect', 'private_keys', 'AuthKey_$_keyId.p8'))
+      ..writeAsStringSync('${rsa.stdout}');
+    Process.runSync('chmod', ['600', key.path]);
+    final r = await validate();
+    expect('${r.stderr}', contains('not an App Store Connect key'), reason: output(r));
+    expect(requests, isEmpty);
   });
 
   test('an app the key cannot see fails with what to do', () async {

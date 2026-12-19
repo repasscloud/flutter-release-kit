@@ -55,7 +55,11 @@ class AscKey {
       throw FrkException(
           '$path can be read by other users (mode ${octal(permissionBits(path)!)}). Run: chmod 600 $path');
     }
-    return AscKey._(keyId, issuerId, path, source, SigningKey.fromPem(File(path).readAsStringSync(), name: path));
+    final key = SigningKey.fromPem(File(path).readAsStringSync(), name: path);
+    if (key.algorithm != 'ES256') {
+      throw FrkException('$path is not an App Store Connect key: those are P-256 EC keys (AuthKey_<id>.p8).');
+    }
+    return AscKey._(keyId, issuerId, path, source, key);
   }
 
   /// A token for the API: ES256, valid for 20 minutes (Apple's maximum).
@@ -145,7 +149,7 @@ Future<List<AscCheck>> validateAscAccess(AscKey key, String? bundleId, ApiClient
   final url = (base ?? ascApiBase()).resolve('v1/apps').replace(queryParameters: {
     if (bundleId != null) 'filter[bundleId]': bundleId,
     'fields[apps]': 'bundleId,name',
-    'limit': bundleId == null ? '1' : '2',
+    'limit': bundleId == null ? '1' : '200',
   });
   try {
     final r = await client

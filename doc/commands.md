@@ -356,7 +356,8 @@ frk publish apple auth validate [--team <name>] [--json]
 
 Checks that the App Store Connect API key works. It signs a 20-minute ES256
 token in memory and lists apps with it, filtered to `app_store.bundle_id` when
-that is set. Read-only.
+that is set. When both `ios:` and `macos:` have an `app_store` section, each
+app is checked. Read-only.
 
 The key IDs come from `APP_STORE_CONNECT_KEY_ID` and
 `APP_STORE_CONNECT_ISSUER_ID` (and optionally `APP_STORE_CONNECT_KEY_PATH`).
