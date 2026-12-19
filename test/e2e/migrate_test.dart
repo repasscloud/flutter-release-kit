@@ -180,17 +180,19 @@ void _tests() {
     expect('${doctor.stdout}', contains("key 'upload' opens"), reason: output(doctor));
   });
 
-  test('the settings file is written atomically: no temporary file is left, and a stray one is not a migration', () {
+  test('copies and the settings file are written atomically: no temporary file is left, and stray ones block nothing',
+      () {
     legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));
     // What an interrupted write would leave behind.
     Directory(storeDir('demo')).createSync(recursive: true);
     File(p.join(storeDir('demo'), '.signing.env.tmp-99999')).writeAsStringSync('ANDROID_KEYSTORE=');
+    File(p.join(storeDir('demo'), '.upload.p12.tmp-99999')).writeAsStringSync('partial');
     expect('${s.frk(['migrate', '--dry-run']).stdout}', contains('demo: copy'));
     expect(s.frk(['migrate', '--yes']).exitCode, 0);
     final leftovers = Directory(storeDir('demo'))
         .listSync()
         .map((e) => p.basename(e.path))
-        .where((n) => n.startsWith('.signing.env.tmp-') && n != '.signing.env.tmp-99999');
+        .where((n) => n.contains('.tmp-') && !n.endsWith('.tmp-99999'));
     expect(leftovers, isEmpty);
     expect(File(p.join(storeDir('demo'), 'signing.env')).readAsStringSync(), contains('ANDROID_KEY_ALIAS=upload'));
   });
