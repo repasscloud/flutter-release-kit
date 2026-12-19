@@ -301,6 +301,31 @@ Changes the staged rollout on a track (default `production`):
 shows the exact change before asking. Production needs the application ID.
 `--cancel-in-review` works as for `upload`.
 
+## frk publish google listing
+
+```
+frk publish google listing pull  [--dry-run] [--force]
+frk publish google listing diff  [--json]
+frk publish google listing apply [--dry-run] [--confirm-production <application-id>]
+```
+
+Store listing text kept in the repository under `store/`
+([publishing.md](publishing.md#store-listing)):
+
+- `pull` copies Google Play's titles, short and full descriptions, video
+  links, default language and contact details into `store/`. It writes only
+  local files. A local file that differs is kept, and listed, unless
+  `--force`.
+- `diff` compares `store/` with Google Play and changes nothing.
+- Google offers no way to read listings except inside an edit. So `pull` and
+  `diff` open a temporary edit and discard it, and they say so: a new edit
+  cancels any other edit open for the same service account, such as an upload
+  running elsewhere.
+- `apply` sends only the changes in one edit, after checking Google's length
+  limits. A field or language that `store/` leaves out is kept as it is in
+  Google Play, never deleted. A new language needs a title. Listings are
+  public, so `apply` is confirmed like a production change.
+
 ## frk version
 
 ```

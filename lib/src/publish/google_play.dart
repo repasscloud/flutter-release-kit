@@ -255,6 +255,37 @@ class PlayApi {
         what: 'committing the Play edit', idempotent: false);
   }
 
+  /// The store listing of every language: language → API fields.
+  Future<Map<String, Map<String, String>>> listListings(String editId) async {
+    final doc = await _call('GET', 'edits/${Uri.encodeComponent(editId)}/listings', what: 'reading the store listings');
+    return {
+      for (final l in (doc['listings'] as List?) ?? const [])
+        if (l is Map && l['language'] is String)
+          l['language'] as String: {
+            for (final e in l.entries)
+              if (e.key != 'language' && e.key != 'kind' && e.value is String) '${e.key}': e.value as String
+          }
+    };
+  }
+
+  /// The app details: default language and contact fields.
+  Future<Map<String, String>> getDetails(String editId) async {
+    final doc = await _call('GET', 'edits/${Uri.encodeComponent(editId)}/details', what: 'reading the app details');
+    return {
+      for (final e in doc.entries)
+        if (e.key != 'kind' && e.value is String) e.key: e.value as String
+    };
+  }
+
+  /// Changes [fields] of one language's listing ([create]: a new language).
+  Future<void> writeListing(String editId, String language, Map<String, String> fields, {required bool create}) =>
+      _call(create ? 'PUT' : 'PATCH', 'edits/${Uri.encodeComponent(editId)}/listings/${Uri.encodeComponent(language)}',
+          what: 'updating the $language listing', body: {'language': language, ...fields});
+
+  /// Changes [fields] of the app details.
+  Future<void> patchDetails(String editId, Map<String, String> fields) =>
+      _call('PATCH', 'edits/${Uri.encodeComponent(editId)}/details', what: 'updating the app details', body: fields);
+
   /// Deletes [editId] without committing it.
   Future<void> deleteEdit(String editId) =>
       _call('DELETE', 'edits/${Uri.encodeComponent(editId)}', what: 'discarding the Play edit');

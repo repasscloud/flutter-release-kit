@@ -9,6 +9,7 @@ import '../manifest.dart';
 import '../output.dart';
 import '../publish/api_client.dart';
 import '../publish/google_play.dart';
+import '../publish/play_listing.dart';
 import '../secrets.dart';
 import '../shell.dart';
 import '../version.dart';
@@ -634,4 +635,158 @@ Future<int> publishGooglePromote(String from, String to,
       yes: yes,
       confirmProduction: confirmProduction,
       cancelInReview: cancelInReview);
+}
+
+/// Reads Google Play's details and listings through a temporary edit (kept
+/// open for [then], discarded afterwards unless [then] commits it).
+///
+/// With [needsLocal], store/ is read and validated first: an edit cancels any
+/// other edit open for the account, so a local mistake must stop frk before
+/// one is opened.
+Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
+    Future<T> Function(PlayApi api, String edit, PlayMetadata remote, AppConfig cfg, PlayMetadata? local) then,
+    {bool needsLocal = false}) async {
+  final cfg = loadConfig();
+  final android = cfg.android ?? (throw FrkException('android is not a target in release.yaml.'));
+  final local = needsLocal
+      ? readLocalMetadata(cfg.root) ??
+          (throw FrkException(
+              'store/store.yaml does not exist. Start from Google Play with: frk publish google listing pull'))
+      : null;
+  final account = resolveServiceAccount(explicitPath: credentials, play: android.play);
+  final http = client ?? ApiClient();
+  final api = PlayApi(PlayAuth(account, http), android.applicationId);
+  String? edit;
+  try {
+    info('Google Play listings can only be read inside an edit, so frk opens a temporary one and discards it. '
+        'That cancels any other edit open for this service account, such as an upload running elsewhere.');
+    edit = await api.insertEdit();
+    final remote = PlayMetadata(await api.getDetails(edit), await api.listListings(edit));
+    return await then(api, edit, remote, cfg, local);
+  } finally {
+    if (edit != null) {
+      try {
+        await api.deleteEdit(edit);
+      } on ApiException {
+        // Committed already, or it expires by itself.
+      }
+    }
+    if (client == null) http.close();
+  }
+}
+
+/// `frk publish google listing pull`: Google Play's listings into store/.
+/// Writes only local files; a local file that differs is kept unless --force.
+Future<int> publishGoogleListingPull({String? credentials, required bool dryRun, required bool force}) =>
+    _withMetadata(credentials, null, (api, edit, remote, cfg, _) async {
+      final files = metadataFiles(remote);
+      final conflicts = <String>[];
+      final writes = <String>[];
+      for (final e in files.entries) {
+        final f = File(p.join(cfg.root, e.key));
+        if (!f.existsSync()) {
+          writes.add(e.key);
+        } else if (f.readAsStringSync() != e.value) {
+          // store.yaml is only written when missing: it may hold more than Google's half.
+          if (e.key != 'store/store.yaml') (force ? writes : conflicts).add(e.key);
+        }
+      }
+      step('${dryRun ? 'Dry run: ' : ''}Google Play listing → store/ (${remote.listings.length} languages)');
+      for (final w in writes) {
+        info('  ${dryRun ? 'would write' : 'write'} $w');
+      }
+      if (conflicts.isNotEmpty) {
+        warn('These local files differ from Google Play and were kept:\n  ${conflicts.join('\n  ')}\n'
+            'Compare with `frk publish google listing diff`, or overwrite them with --force.');
+      }
+      if (writes.isEmpty && conflicts.isEmpty) info('  store/ already matches Google Play.');
+      if (!dryRun) {
+        for (final w in writes) {
+          final f = File(p.join(cfg.root, w))..parent.createSync(recursive: true);
+          f.writeAsStringSync(files[w]!);
+        }
+      }
+      return conflicts.isEmpty ? 0 : 1;
+    });
+
+/// `frk publish google listing diff`: store/ against Google Play. Read-only.
+Future<int> publishGoogleListingDiff({String? credentials, required bool json}) =>
+    _withMetadata(credentials, null, needsLocal: true, (api, edit, remote, cfg, local) async {
+      final changes = diffMetadata(local!, remote);
+      if (json) {
+        printJson({
+          'schema': 1,
+          'changes': [
+            for (final c in changes)
+              {'scope': c.scope, 'field': c.field, 'kind': c.kind, 'local': c.local, 'remote': c.remote}
+          ],
+        });
+      } else {
+        step('store/ compared with Google Play');
+        final pending = changes.where((c) => c.kind != 'remote-only').length;
+        for (final c in changes) {
+          info('  ${c.describe()}');
+        }
+        info(pending == 0
+            ? '  No changes to apply.'
+            : '\n$pending change(s); apply them with: frk publish google listing apply');
+      }
+      return 0;
+    });
+
+/// `frk publish google listing apply`: sends store/'s changes to Google Play
+/// in one edit. Store listings are public, so this is confirmed like a
+/// production change.
+Future<int> publishGoogleListingApply(
+    {String? credentials, required bool dryRun, String? confirmProduction, ApiClient? client}) {
+  if (!dryRun) {
+    // Refuse before opening an edit when there is no way to confirm.
+    final package = loadConfig().android?.applicationId;
+    if (package != null && confirmProduction != null && confirmProduction != package) {
+      throw FrkException('--confirm-production must be the application ID, $package.');
+    }
+    if (package != null && confirmProduction == null && !stdin.hasTerminal) {
+      throw FrkException('listing changes are public, so they need confirming: add --confirm-production $package.');
+    }
+  }
+  return _withMetadata(credentials, client, needsLocal: true, (api, edit, remote, cfg, local) async {
+    final changes = diffMetadata(local!, remote).where((c) => c.kind != 'remote-only').toList();
+    step('${dryRun ? 'Dry run: ' : ''}store/ → Google Play listing for ${cfg.android!.applicationId}');
+    if (changes.isEmpty) {
+      info('  Nothing to change.');
+      return 0;
+    }
+    for (final c in changes) {
+      info('  ${c.describe()}');
+    }
+    final newLocales = {
+      for (final c in changes)
+        if (c.scope != 'details' && !remote.listings.containsKey(c.scope)) c.scope
+    };
+    for (final l in newLocales) {
+      if (local.listings[l]?['title'] == null) {
+        throw FrkException('$l is a new language for Google Play, so store/google/$l/listing.yaml needs a title.');
+      }
+    }
+    if (dryRun) {
+      info('\nDry run: nothing in Play Console changed.');
+      return 0;
+    }
+    _confirmProduction(cfg.android!.applicationId, confirmProduction);
+    final details = {
+      for (final c in changes)
+        if (c.scope == 'details') c.field: c.local!
+    };
+    if (details.isNotEmpty) await api.patchDetails(edit, details);
+    final byLocale = <String, Map<String, String>>{};
+    for (final c in changes.where((c) => c.scope != 'details')) {
+      (byLocale[c.scope] ??= {})[c.field] = c.local!;
+    }
+    for (final e in byLocale.entries) {
+      await api.writeListing(edit, e.key, e.value, create: newLocales.contains(e.key));
+    }
+    await api.commitEdit(edit);
+    info('✓ ${changes.length} change(s) applied to the Google Play listing.');
+    return 0;
+  });
 }

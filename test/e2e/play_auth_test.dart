@@ -912,4 +912,165 @@ void _tests() {
       expect(committed(), isFalse);
     });
   });
+
+  group('frk publish google listing', () {
+    late String edits;
+    const full = 'Line one.\n\n  Indented "quoted" line with a \\ backslash.';
+
+    setUp(() {
+      edits = '/androidpublisher/v3/applications/$_package/edits';
+      routes['GET $edits/edit-1/details'] = (
+        200,
+        {'defaultLanguage': 'en-US', 'contactEmail': 'support@example.com', 'kind': 'androidpublisher#appDetails'}
+      );
+      routes['GET $edits/edit-1/listings'] = (
+        200,
+        {
+          'listings': [
+            {'language': 'en-US', 'title': 'Demo', 'shortDescription': 'A demo app', 'fullDescription': full},
+            {'language': 'fr-FR', 'title': 'Démo', 'shortDescription': 'Une démo'},
+          ]
+        }
+      );
+      routes['PATCH $edits/edit-1/details'] = (200, {});
+      routes['PATCH $edits/edit-1/listings/en-US'] = (200, {});
+      routes['PUT $edits/edit-1/listings/de-DE'] = (200, {});
+      routes['POST $edits/edit-1:commit'] = (200, {'id': 'edit-1'});
+    });
+
+    String store(String rel) => File(p.join(s.repo, 'store', rel)).readAsStringSync();
+    bool wrote() => requests.any((r) => r.startsWith('PATCH ') || r.startsWith('PUT ') || r.contains(':commit'));
+
+    test('pull imports the listing exactly, then diff shows no changes, and nothing remote is written', () async {
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(store('store.yaml'), contains('schema_version: 1'));
+      expect(store('google/details.yaml'), 'default_language: "en-US"\ncontact_email: "support@example.com"\n');
+      expect(store('google/en-US/listing.yaml'), 'title: "Demo"\nshort_description: "A demo app"\n');
+      expect(store('google/en-US/full_description.txt'), '$full\n');
+      expect(store('google/fr-FR/listing.yaml'), 'title: "Démo"\nshort_description: "Une démo"\n');
+      expect(File(p.join(s.repo, 'store/google/fr-FR/full_description.txt')).existsSync(), isFalse);
+
+      r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty);
+      expect(wrote(), isFalse);
+    });
+
+    test('a description saved with CRLF line endings matches Play and fits the limit', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final f = File(p.join(s.repo, 'store/google/en-US/full_description.txt'));
+      f.writeAsStringSync(f.readAsStringSync().replaceAll('\n', '\r\n'));
+      var r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty);
+
+      f.writeAsStringSync('${'x' * 4000}\r\n');
+      r = await run(['publish', 'google', 'listing', 'diff']);
+      expect('${r.stderr}', isNot(contains('4001')), reason: output(r));
+    });
+
+    test('pull keeps local edits unless --force', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, 1);
+      expect('${r.stderr}', contains('store/google/en-US/listing.yaml'));
+      expect(store('google/en-US/listing.yaml'), 'title: "Mine"\n');
+      r = await run(['publish', 'google', 'listing', 'pull', '--force']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(store('google/en-US/listing.yaml'), contains('"Demo"'));
+    });
+
+    test('diff and apply send only what changed, keep what store/ does not manage, and add a language', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Demo Pro"\n');
+      File(p.join(s.repo, 'store/google/details.yaml')).writeAsStringSync('contact_email: "help@example.com"\n');
+      Directory(p.join(s.repo, 'store/google/fr-FR')).deleteSync(recursive: true);
+      File(p.join(s.repo, 'store/google/de-DE/listing.yaml'))
+        ..parent.createSync()
+        ..writeAsStringSync('title: "Demo"\nshort_description: "Eine Demo"\n');
+
+      var r = await run(['publish', 'google', 'listing', 'diff']);
+      expect(r.exitCode, 0, reason: output(r));
+      final out = '${r.stdout}';
+      expect(out, contains('~ details contact_email: "support@example.com" → "help@example.com"'));
+      expect(out, contains('~ en-US title: "Demo" → "Demo Pro"'));
+      expect(out, contains('+ de-DE short_description: "Eine Demo"'));
+      expect(out, contains('= fr-FR: this language is only in Google Play (kept)'));
+      expect(out, isNot(contains('short_description: "A demo app"')), reason: 'unmanaged fields are not changes');
+
+      r = await run(['publish', 'google', 'listing', 'apply', '--dry-run']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(wrote(), isFalse);
+
+      final before = requests.length;
+      r = await run(['publish', 'google', 'listing', 'apply']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--confirm-production'));
+      expect(requests.length, before, reason: 'refused before any request, so no edit is opened');
+
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      Map body(String prefix) =>
+          jsonDecode(requests.singleWhere((q) => q.startsWith(prefix)).split(' body=').last) as Map;
+      expect(body('PATCH $edits/edit-1/details'), {'contactEmail': 'help@example.com'});
+      expect(body('PATCH $edits/edit-1/listings/en-US'), {'language': 'en-US', 'title': 'Demo Pro'});
+      expect(body('PUT $edits/edit-1/listings/de-DE'),
+          {'language': 'de-DE', 'title': 'Demo', 'shortDescription': 'Eine Demo'});
+      expect(requests.where((q) => q.contains('fr-FR')), isEmpty, reason: 'a language missing locally is kept');
+      expect(requests.where((q) => q.contains(':commit')), hasLength(1));
+    });
+
+    test('an empty website or phone removes it; an empty email or language is refused', () async {
+      (routes['GET $edits/edit-1/details']!.$2 as Map)['contactWebsite'] = 'https://old.example.com';
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/details.yaml', 'contact_website: ""\ncontact_phone: ""\n');
+      final r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/details')).split(' body=').last;
+      expect(jsonDecode(sent), {'contactWebsite': ''}, reason: 'no phone on Play, so "" is no change');
+
+      for (final bad in ['contact_email: ""', 'default_language: ""']) {
+        requests.clear();
+        s.write('store/google/details.yaml', '$bad\n');
+        final r = await run(['publish', 'google', 'listing', 'diff']);
+        expect(r.exitCode, isNot(0), reason: bad);
+        expect(requests, isEmpty, reason: bad);
+      }
+    });
+
+    test('values over Google limits are refused before any request', () async {
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/en-US/listing.yaml', 'title: "${'x' * 31}"\n');
+      for (final args in [
+        ['apply', '--confirm-production', _package],
+        ['diff'],
+      ]) {
+        final r = await run(['publish', 'google', 'listing', ...args]);
+        expect(r.exitCode, isNot(0), reason: '$args');
+        expect('${r.stderr}', contains('en-US title: 31 characters, Google Play allows 30'), reason: '$args');
+      }
+      expect(requests, isEmpty, reason: 'no edit is opened, so none elsewhere is cancelled');
+    });
+
+    test('diff and apply without store/ are refused before opening an edit', () async {
+      for (final args in [
+        ['apply', '--confirm-production', _package],
+        ['diff'],
+      ]) {
+        final r = await run(['publish', 'google', 'listing', ...args]);
+        expect('${r.stderr}', contains('store/store.yaml does not exist'), reason: '$args');
+      }
+      expect(requests, isEmpty);
+    });
+
+    test('a new language without a title is refused', () async {
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/de-DE/listing.yaml', 'short_description: "Eine Demo"\n');
+      final r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect('${r.stderr}', contains('needs a title'), reason: output(r));
+      expect(wrote(), isFalse);
+    });
+  });
 }
