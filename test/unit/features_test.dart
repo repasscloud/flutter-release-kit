@@ -174,7 +174,8 @@ void main() {
     Set<String> keysOf(Map<String, dynamic> section) => (section['properties'] as Map).keys.cast<String>().toSet();
     expect(keysOf(props['android'] as Map<String, dynamic>), {...targetKeys, ...androidKeys});
     for (final t in Target.values.where((t) => t != Target.android)) {
-      expect(keysOf(props[t.name] as Map<String, dynamic>), targetKeys, reason: t.name);
+      final apple = t == Target.ios || t == Target.macos;
+      expect(keysOf(props[t.name] as Map<String, dynamic>), {...targetKeys, if (apple) ...appleKeys}, reason: t.name);
     }
     final dev = (props['dev'] as Map<String, dynamic>)['properties'] as Map<String, dynamic>;
     expect(dev.keys.toSet(), {for (final t in Target.values) t.name});

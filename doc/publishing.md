@@ -127,3 +127,74 @@ releases. It opens no edit (a new edit would cancel one this account already
 has open), so nothing in Play Console changes. A pass shows the account can see the app; whether it
 may release depends on its Play Console permissions, which the API doesn't
 report.
+
+## App Store Connect
+
+Uploading and submitting iOS and macOS builds arrives in 0.4.0 (#36). For now,
+frk can check that your App Store Connect API key works.
+
+### One-time setup
+
+1. In App Store Connect, open **Users and Access → Integrations → App Store
+   Connect API → Team Keys**, and generate a key. Choose **App Manager** if
+   frk is to submit for review later; **Developer** can upload but not
+   submit. Use a separate key for CI, so it can be revoked on its own.
+2. Note the **Key ID** (in the key's row) and the **Issuer ID** (at the top of
+   the page). The issuer ID is a UUID; it is not your Apple Developer Team ID.
+3. Download the key. Apple allows this only once. Keep it where Apple's own
+   tools look for it:
+
+   ```sh
+   mkdir -p ~/.appstoreconnect/private_keys
+   chmod 700 ~/.appstoreconnect/private_keys
+   mv ~/Downloads/AuthKey_<KEY_ID>.p8 ~/.appstoreconnect/private_keys/
+   chmod 600 ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
+   ```
+
+   On Windows, use `%USERPROFILE%\.appstoreconnect\private_keys\`.
+4. Tell frk which key to use, in either of two ways:
+   - **Environment variables** (the same names fastlane and many scripts use):
+     `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and optionally
+     `APP_STORE_CONNECT_KEY_PATH` if the `.p8` is somewhere else.
+   - **The frk store**, shared by every app of a team. Create
+     `~/.config/frk/teams/<team>/apple/asc.yaml`:
+
+     ```yaml
+     key_id: ABC123DEFG
+     issuer_id: 00000000-0000-0000-0000-000000000000
+     # key_path: ~/elsewhere/AuthKey_ABC123DEFG.p8   (optional)
+     ```
+
+     and point the app at it in `release.yaml`:
+
+     ```yaml
+     ios:            # or macos:
+       app_store:
+         team: acme
+         bundle_id: com.example.app
+     ```
+
+   Environment variables win when both are set.
+5. Check it:
+
+   ```sh
+   frk publish apple auth validate
+   ```
+
+### What `auth validate` checks
+
+frk signs a 20-minute ES256 token in memory and lists apps with it, filtered to
+`bundle_id` when one is set. Nothing in App Store Connect changes. The token
+and the private key are never printed. frk refuses a key file that other users
+can read.
+
+A pass shows that the key works and can see the app. Whether it may submit for
+review depends on its role, which the API doesn't report. If Apple refuses the
+token, the usual causes are a revoked key, the Team ID used as the issuer ID,
+or a wrong clock.
+
+### On CI
+
+Set the three `APP_STORE_CONNECT_*` variables. Write the key to a private (600)
+temporary file outside the checkout, point `APP_STORE_CONNECT_KEY_PATH` at it,
+and delete it when the job ends.

@@ -9,6 +9,7 @@ import '../git.dart';
 import '../manifest.dart';
 import '../output.dart';
 import '../publish/api_client.dart';
+import '../publish/app_store.dart';
 import '../publish/google_play.dart';
 import '../publish/play_capabilities.dart';
 import '../publish/play_listing.dart';
@@ -951,4 +952,53 @@ int publishGoogleCheck({String? credentials, required bool json}) {
         'store/google/answers.yaml (see doc/play-capabilities.md). frk cannot confirm these with Google.');
   }
   return blocking == 0 && outstanding == 0 ? 0 : 1;
+}
+
+/// `frk publish apple auth validate`: signs an App Store Connect token and
+/// reads the app with it. Read-only.
+Future<int> publishAppleAuthValidate({String? team, required bool json, ApiClient? client}) async {
+  final cfg = loadConfig();
+  // ios and macos may name different apps (and teams): check each one.
+  final targets = [
+    for (final t in [Target.ios, Target.macos])
+      if (cfg.appStore[t] != null) (target: t, settings: cfg.appStore[t]!),
+  ];
+  final jobs = targets.isEmpty ? [(target: null, settings: const AppStoreConfig())] : targets;
+  final http = client ?? ApiClient();
+  try {
+    if (!json) {
+      step('Checking App Store Connect access');
+      info('Read-only: frk signs a 20-minute token in memory and lists apps. Nothing in App Store Connect changes.');
+    }
+    final results = <Map<String, Object?>>[];
+    var ok = true;
+    for (final job in jobs) {
+      final bundleId = job.settings.bundleId;
+      final key = resolveAscKey(team: team ?? job.settings.team);
+      final checks = await validateAscAccess(key, bundleId, http);
+      ok = ok && checks.every((c) => c.ok);
+      results.add({
+        if (job.target != null) 'target': job.target!.name,
+        if (bundleId != null) 'bundle_id': bundleId,
+        'checks': [for (final c in checks) c.toJson()],
+      });
+      if (!json) {
+        if (jobs.length > 1) info('${job.target!.name}${bundleId == null ? '' : ' ($bundleId)'}:');
+        for (final c in checks) {
+          info('  ${c.ok ? '✓' : '✗'} ${c.name}: ${c.message}');
+        }
+      }
+    }
+    if (json) {
+      printJson({'schema': 1, 'provider': 'app-store-connect', 'ok': ok, 'apps': results});
+    } else {
+      info(ok
+          ? "\nThe key works. Whether it may submit for review depends on its role (App Manager or Admin), which "
+              "the API doesn't report."
+          : '\nApp Store Connect access is not working yet; see the message above.');
+    }
+    return ok ? 0 : 1;
+  } finally {
+    if (client == null) http.close();
+  }
 }

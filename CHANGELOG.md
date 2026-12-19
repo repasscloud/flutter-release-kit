@@ -75,6 +75,15 @@ All notable changes to this package are documented here. The format follows
   because a new edit cancels one this account has open elsewhere. `apply` sends only the changes, checks
   Google's length limits first, never removes a field or language left out
   locally, and is confirmed like a production change.
+- `frk publish apple auth validate` checks an App Store Connect API key,
+  read-only. It signs an ES256 token in memory (never printed) and lists the
+  app by `ios.app_store.bundle_id` (or `macos.app_store`). Key IDs come from
+  `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID`, or from the frk
+  store's `teams/<team>/apple/asc.yaml`. The `.p8` stays in
+  `~/.appstoreconnect/private_keys/` and must be private (600). It gives
+  specific advice for the common mistakes: the Team ID used as the issuer ID,
+  half the variables set, or a missing key. This prepares for uploads and
+  submissions in 0.4.0.
 - `frk publish google check` reports, offline, what is still needed to
   release on Google Play: blocking local inputs, and the Play Console tasks the
   official API can't do (content rating, data safety, ads, target audience and
