@@ -55,6 +55,15 @@ Every target section (`android:`, `web:`, …) accepts:
 | `play` | mapping | — | Google Play publishing: `team` (required) names the frk store folder `teams/<team>/google/` that holds the service-account key; `service_account` picks the key's file name when that folder holds several. See [publishing.md](publishing.md#google-play). |
 | `upload_cert_sha256` | string | — | SHA-256 fingerprint of the upload certificate. It is public, not a secret. `frk doctor` prints it. Once it is pinned, a wrong keystore is caught before the build. |
 
+`ios:` and `macos:` also accept `app_store`, a mapping for App Store Connect:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `team` | string | The frk store folder `teams/<team>/apple/`, whose `asc.yaml` holds the API key and issuer IDs. Not needed when the `APP_STORE_CONNECT_*` variables are set. |
+| `bundle_id` | string | The app's bundle ID, such as `com.example.app`. `frk publish apple auth validate` checks the key can see it. |
+
+See [publishing.md](publishing.md#app-store-connect).
+
 ## `dev:`
 
 Quick builds (`frk build`), deploys (`frk build --deploy`) and `frk run` use

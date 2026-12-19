@@ -348,6 +348,23 @@ while tasks are outstanding. Exits 1 if anything is blocking or outstanding.
 The full list, with links to Google's reference, is in
 [play-capabilities.md](play-capabilities.md).
 
+## frk publish apple auth validate
+
+```
+frk publish apple auth validate [--team <name>] [--json]
+```
+
+Checks that the App Store Connect API key works. It signs a 20-minute ES256
+token in memory and lists apps with it, filtered to `app_store.bundle_id` when
+that is set. Read-only.
+
+The key IDs come from `APP_STORE_CONNECT_KEY_ID` and
+`APP_STORE_CONNECT_ISSUER_ID` (and optionally `APP_STORE_CONNECT_KEY_PATH`).
+Otherwise they come from the frk store's `teams/<team>/apple/asc.yaml`, where
+the team is `--team` or `ios.app_store.team` in `release.yaml`. The `.p8` key
+stays in `~/.appstoreconnect/private_keys/`. Setup is in
+[publishing.md](publishing.md#app-store-connect). Exits 1 if any check fails.
+
 ## frk version
 
 ```

@@ -160,6 +160,23 @@
             "type": "string"
           },
           "description": "Command (program and arguments, no shell) run before building or running this target."
+        },
+        "app_store": {
+          "type": "object",
+          "description": "App Store Connect (frk publish apple): which key and app.",
+          "additionalProperties": false,
+          "properties": {
+            "team": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "description": "The frk store folder teams/<team>/apple/ holding asc.yaml (key and issuer IDs)."
+            },
+            "bundle_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+              "description": "The app's bundle ID, e.g. com.example.app."
+            }
+          }
         }
       }
     },
@@ -189,6 +206,23 @@
             "type": "string"
           },
           "description": "Command (program and arguments, no shell) run before building or running this target."
+        },
+        "app_store": {
+          "type": "object",
+          "description": "App Store Connect (frk publish apple): which key and app.",
+          "additionalProperties": false,
+          "properties": {
+            "team": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "description": "The frk store folder teams/<team>/apple/ holding asc.yaml (key and issuer IDs)."
+            },
+            "bundle_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+              "description": "The app's bundle ID, e.g. com.example.app."
+            }
+          }
         }
       }
     },

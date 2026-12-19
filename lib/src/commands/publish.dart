@@ -9,6 +9,7 @@ import '../git.dart';
 import '../manifest.dart';
 import '../output.dart';
 import '../publish/api_client.dart';
+import '../publish/app_store.dart';
 import '../publish/google_play.dart';
 import '../publish/play_capabilities.dart';
 import '../publish/play_listing.dart';
@@ -951,4 +952,42 @@ int publishGoogleCheck({String? credentials, required bool json}) {
         'store/google/answers.yaml (see doc/play-capabilities.md). frk cannot confirm these with Google.');
   }
   return blocking == 0 && outstanding == 0 ? 0 : 1;
+}
+
+/// `frk publish apple auth validate`: signs an App Store Connect token and
+/// reads the app with it. Read-only.
+Future<int> publishAppleAuthValidate({String? team, required bool json, ApiClient? client}) async {
+  final cfg = loadConfig();
+  final settings = cfg.appStore[Target.ios] ?? cfg.appStore[Target.macos];
+  final key = resolveAscKey(team: team ?? settings?.team);
+  final bundleId = settings?.bundleId;
+  final http = client ?? ApiClient();
+  try {
+    if (!json) {
+      step('Checking App Store Connect access${bundleId == null ? '' : ' for $bundleId'}');
+      info('Read-only: frk signs a 20-minute token in memory and lists apps. Nothing in App Store Connect changes.');
+    }
+    final checks = await validateAscAccess(key, bundleId, http);
+    final ok = checks.every((c) => c.ok);
+    if (json) {
+      printJson({
+        'schema': 1,
+        'provider': 'app-store-connect',
+        if (bundleId != null) 'bundle_id': bundleId,
+        'ok': ok,
+        'checks': [for (final c in checks) c.toJson()],
+      });
+    } else {
+      for (final c in checks) {
+        info('  ${c.ok ? '✓' : '✗'} ${c.name}: ${c.message}');
+      }
+      info(ok
+          ? "\nThe key works. Whether it may submit for review depends on its role (App Manager or Admin), which "
+              "the API doesn't report."
+          : '\nApp Store Connect access is not working yet; see the message above.');
+    }
+    return ok ? 0 : 1;
+  } finally {
+    if (client == null) http.close();
+  }
 }

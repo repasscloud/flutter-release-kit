@@ -427,6 +427,7 @@ class KeysImportCommand extends FrkCommand {
 class PublishCommand extends FrkCommand {
   PublishCommand() {
     addSubcommand(PublishGoogleCommand());
+    addSubcommand(PublishAppleCommand());
   }
   @override
   final name = 'publish';
@@ -723,6 +724,44 @@ class PublishGoogleCheckCommand extends FrkCommand {
     noPositional();
     Output.json = args.flag('json');
     return publishGoogleCheck(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishAppleCommand extends FrkCommand {
+  PublishAppleCommand() {
+    addSubcommand(PublishAppleAuthCommand());
+  }
+  @override
+  final name = 'apple';
+  @override
+  final description = 'App Store Connect (iOS and macOS). Uploads and submissions arrive in 0.4.0.';
+}
+
+class PublishAppleAuthCommand extends FrkCommand {
+  PublishAppleAuthCommand() {
+    addSubcommand(PublishAppleAuthValidateCommand());
+  }
+  @override
+  final name = 'auth';
+  @override
+  final description = 'App Store Connect API key.';
+}
+
+class PublishAppleAuthValidateCommand extends FrkCommand {
+  PublishAppleAuthValidateCommand() {
+    argParser
+      ..addOption('team', valueHelp: 'name', help: 'frk store team (default: app_store.team in release.yaml).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'validate';
+  @override
+  final description = 'Sign a token with the App Store Connect key and check it can read the app. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishAppleAuthValidate(team: args.option('team'), json: Output.json);
   }
 }
 

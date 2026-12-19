@@ -48,6 +48,8 @@ where `<team>` is `android.play.team` in `release.yaml`
 
 App Store Connect API keys (`AuthKey_<id>.p8`) stay in
 `~/.appstoreconnect/private_keys/`, where Apple's own tools look for them.
+`teams/<team>/apple/asc.yaml` holds only the key and issuer IDs, which aren't
+secret ([publishing.md](publishing.md#app-store-connect)).
 `frk doctor` warns when a team certificate or profile expires within 30 days.
 
 Folders are 700 and files 600, so only your user can open them. `frk doctor`
