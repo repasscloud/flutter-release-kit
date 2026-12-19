@@ -255,13 +255,26 @@ Set<String> signingDependencies(List<MigrationItem> items) {
   return deps;
 }
 
-/// The files in [dependencies] that are inside [item]'s old folder.
+/// The files in [dependencies] that are inside [item]'s old folder, as
+/// written or once symlinks are resolved (a link outside the folder may point
+/// at a file inside it).
 List<String> cleanupBlockers(MigrationItem item, Set<String> dependencies) {
   final dir = p.normalize(item.legacyDir);
+  final realDir = _real(item.legacyDir, directory: true);
   return [
     for (final d in dependencies)
-      if (p.isWithin(dir, d)) d
+      if (p.isWithin(dir, d) || p.isWithin(realDir, _real(d))) d
   ]..sort();
+}
+
+/// [path] with every symlink resolved; the normalised path when it does not
+/// exist (nothing there for cleanup to delete).
+String _real(String path, {bool directory = false}) {
+  try {
+    return directory ? Directory(path).resolveSymbolicLinksSync() : File(path).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    return p.normalize(path);
+  }
 }
 
 /// `frk migrate --cleanup`: removes old settings folders that were migrated.

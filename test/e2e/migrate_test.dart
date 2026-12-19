@@ -208,6 +208,26 @@ void _tests() {
     expect(Directory(legacyDir('b')).existsSync(), isFalse, reason: 'b has nothing in use in its own folder');
   });
 
+  test('--cleanup follows symlinks: a file: password linked from outside into the old folder keeps it', () {
+    legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));
+    final target = p.join(legacyDir('demo'), 'password.txt');
+    File(target).writeAsStringSync('$password\n');
+    _chmod('600', target);
+    final link = p.join(s.root, 'secrets', 'password.txt');
+    Directory(p.dirname(link)).createSync();
+    Link(link).createSync(target);
+    final env = File(p.join(legacyDir('demo'), 'android-signing.env'));
+    env.writeAsStringSync(env
+        .readAsStringSync()
+        .replaceFirst(RegExp(r'ANDROID_STORE_PASSWORD=.*'), 'ANDROID_STORE_PASSWORD_REF=file:$link'));
+
+    expect(s.frk(['migrate', '--yes']).exitCode, 0);
+    final r = s.frk(['migrate', '--cleanup', '--yes']);
+    expect(r.exitCode, 1, reason: output(r));
+    expect('${r.stderr}', contains('kept ${legacyDir('demo')}'));
+    expect(File(target).existsSync(), isTrue);
+  });
+
   test('copies and the settings file are written atomically: no temporary file is left, and stray ones block nothing',
       () {
     legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));
