@@ -185,7 +185,16 @@ class PlayApi {
     }
   }
 
+  /// A track's current releases, read without an edit (so an edit open
+  /// elsewhere is not invalidated): name, lifecycle state and version codes.
+  Future<List<Map<String, Object?>>> listReleases(String track) async {
+    final doc = await _call('GET', 'tracks/${Uri.encodeComponent(track)}/releases',
+        what: 'reading the $track releases of $packageName');
+    return [for (final r in (doc['releases'] as List?) ?? const []) (r as Map).cast<String, Object?>()];
+  }
+
   /// Opens an edit (a private draft; nothing changes until it is committed).
+  /// It invalidates any other edit open for this account.
   Future<String> insertEdit() async {
     final doc =
         await _call('POST', 'edits', what: 'opening a Play edit for $packageName', body: const {}, idempotent: false);
@@ -248,24 +257,15 @@ Future<List<PlayCheck>> validatePlayAccess(ServiceAccount account, String packag
     checks.add(PlayCheck('sign-in', false, e.message));
     return checks;
   }
+  // No edit: opening one would invalidate an edit this account already has
+  // open (https://developers.google.com/android-publisher/edits).
   final api = PlayApi(auth, packageName, base: base);
-  String? edit;
   try {
-    edit = await api.insertEdit();
-    final tracks = await api.listTracks(edit);
-    final names = [for (final t in tracks) t['track']].whereType<String>().toList();
-    checks.add(
-        PlayCheck('app access', true, 'can read $packageName${names.isEmpty ? '' : ' (tracks: ${names.join(', ')})'}'));
+    final releases = await api.listReleases('production');
+    checks.add(PlayCheck('app access', true,
+        'can read $packageName (production: ${releases.length} release${releases.length == 1 ? '' : 's'})'));
   } on ApiException catch (e) {
     checks.add(PlayCheck('app access', false, e.message));
-  } finally {
-    if (edit != null) {
-      try {
-        await api.deleteEdit(edit);
-      } on ApiException {
-        // An uncommitted edit expires by itself; nothing was changed.
-      }
-    }
   }
   return checks;
 }

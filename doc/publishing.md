@@ -57,8 +57,8 @@ Write the key to a private temporary file outside the checkout and set
 ### What `auth validate` checks
 
 It signs in with the service account (a JWT signed in memory, exchanged for a
-short-lived access token that is never printed), opens a temporary edit for
-the app, lists its tracks and discards the edit without committing it. Nothing
-in Play Console changes. A pass shows the account can see the app; whether it
+short-lived access token that is never printed) and reads the app's production
+releases. It opens no edit (a new edit would cancel one this account already
+has open), so nothing in Play Console changes. A pass shows the account can see the app; whether it
 may release depends on its Play Console permissions, which the API doesn't
 report.

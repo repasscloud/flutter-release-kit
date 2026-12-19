@@ -46,6 +46,21 @@ void _tests() {
     requests = [];
     routes = {
       'POST /token': (200, {'access_token': 'ya29.fake-access-token', 'expires_in': 3600}),
+      'GET /androidpublisher/v3/applications/$_package/tracks/production/releases': (
+        200,
+        {
+          'releases': [
+            {
+              'releaseName': '1.0.0',
+              'track': 'production',
+              'activeArtifacts': [
+                {'versionCode': 6}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            }
+          ]
+        }
+      ),
       'POST /androidpublisher/v3/applications/$_package/edits': (200, {'id': 'edit-1'}),
       'GET /androidpublisher/v3/applications/$_package/edits/edit-1/tracks': (
         200,
@@ -107,11 +122,11 @@ void _tests() {
     expect(all, isNot(contains('eyJ')));
   }
 
-  test('signs in with a JWT, reads the app through a temporary edit, discards it, and commits nothing', () async {
+  test('signs in with a JWT and reads the production releases without opening an edit', () async {
     final r = await validate();
     expect(r.exitCode, 0, reason: output(r));
     expect('${r.stdout}', contains('signed in to Google as frk-publisher@acme.iam.gserviceaccount.com'));
-    expect('${r.stdout}', contains('can read $_package (tracks: internal, production)'));
+    expect('${r.stdout}', contains('can read $_package (production: 1 release)'));
     expectNoSecrets(r);
 
     final token = requests.first;
@@ -125,10 +140,9 @@ void _tests() {
     expect((claims['exp'] as int) - (claims['iat'] as int), 3600);
 
     expect(requests.skip(1).map((r) => r.split(' auth=').first), [
-      'POST /androidpublisher/v3/applications/$_package/edits',
-      'GET /androidpublisher/v3/applications/$_package/edits/edit-1/tracks',
-      'DELETE /androidpublisher/v3/applications/$_package/edits/edit-1',
+      'GET /androidpublisher/v3/applications/$_package/tracks/production/releases',
     ]);
+    expect(requests.where((r) => r.contains('/edits')), isEmpty, reason: 'an edit would invalidate one open elsewhere');
     expect(requests.skip(1), everyElement(contains('auth=Bearer ya29.fake-access-token')));
     expect(requests.where((r) => r.contains(':commit')), isEmpty);
   });
@@ -143,7 +157,7 @@ void _tests() {
   });
 
   test('a 403 explains Play Console permissions, which IAM roles do not grant', () async {
-    routes['POST /androidpublisher/v3/applications/$_package/edits'] = (
+    routes['GET /androidpublisher/v3/applications/$_package/tracks/production/releases'] = (
       403,
       {
         'error': {'code': 403, 'status': 'PERMISSION_DENIED', 'message': 'The caller does not have permission'}
@@ -157,7 +171,7 @@ void _tests() {
   });
 
   test('a disabled API names the page that enables it', () async {
-    routes['POST /androidpublisher/v3/applications/$_package/edits'] = (
+    routes['GET /androidpublisher/v3/applications/$_package/tracks/production/releases'] = (
       403,
       {
         'error': {
@@ -172,7 +186,7 @@ void _tests() {
   });
 
   test('an unknown package says the first upload is made in Play Console', () async {
-    routes['POST /androidpublisher/v3/applications/$_package/edits'] = (
+    routes['GET /androidpublisher/v3/applications/$_package/tracks/production/releases'] = (
       404,
       {
         'error': {'code': 404, 'status': 'NOT_FOUND', 'message': 'Package not found: $_package.'}

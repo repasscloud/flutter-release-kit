@@ -14,7 +14,7 @@ Future<int> publishGoogleAuthValidate({String? credentials, required bool json, 
   try {
     if (!json) {
       step('Checking Google Play access for ${android.applicationId}');
-      info('Read-only: frk opens a temporary edit, reads it and discards it. Nothing in Play Console changes.');
+      info('Read-only: frk reads the production releases. It opens no edit, so nothing in Play Console changes.');
     }
     final checks = await validatePlayAccess(account, android.applicationId, api);
     final ok = checks.every((c) => c.ok);

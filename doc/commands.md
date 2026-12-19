@@ -201,8 +201,8 @@ frk publish google auth validate [--credentials <key.json>] [--json]
 ```
 
 Signs in to Google with the app's service account and checks it can read the
-app in Google Play: it opens a temporary edit, lists the tracks and discards
-the edit uncommitted. Nothing in Play Console changes. The key comes from
+app in Google Play by reading its production releases. It opens no edit, so
+nothing in Play Console changes and an edit open elsewhere is not disturbed. The key comes from
 `--credentials`, then `FRK_PLAY_SERVICE_ACCOUNT`, then `android.play` in
 `release.yaml` (the frk store's `teams/<team>/google/`). Failures say what to
 fix: a revoked key or wrong clock, the API not enabled, missing Play Console

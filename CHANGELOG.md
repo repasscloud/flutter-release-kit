@@ -48,8 +48,8 @@ All notable changes to this package are documented here. The format follows
   from frk 0.2, and CI. `frk doctor` links the guide for this OS when it finds
   a problem.
 - `frk publish google auth validate` signs in with a Google Play service
-  account and checks it can read the app, changing nothing (it opens a
-  temporary edit, lists the tracks and discards it). The key comes from
+  account and checks it can read the app, changing nothing (it reads the
+  production releases and opens no edit). The key comes from
   `--credentials`, `FRK_PLAY_SERVICE_ACCOUNT` or the new `android.play.team`
   setting (the frk store's `teams/<team>/google/`). Errors explain revoked
   keys, clock problems, a disabled API, missing Play Console access and
