@@ -9,6 +9,7 @@ import 'commands/doctor.dart';
 import 'commands/init.dart';
 import 'commands/install.dart';
 import 'commands/keys.dart';
+import 'commands/migrate.dart';
 import 'commands/release.dart';
 import 'commands/secrets.dart';
 import 'commands/verify.dart';
@@ -69,6 +70,7 @@ class FrkRunner extends CommandRunner<int> {
       VersionCommand(),
       KeysCommand(),
       SecretsCommand(),
+      MigrateCommand(),
       DevicesCommand(),
       RunCommand(),
       BuildCommand(),
@@ -350,6 +352,32 @@ class SecretsCiEnvCommand extends FrkCommand {
     noPositional();
     Output.json = args.flag('json');
     return secretsCiEnv(findConfig(), json: Output.json);
+  }
+}
+
+class MigrateCommand extends FrkCommand {
+  MigrateCommand() {
+    argParser
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be copied; change nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask for confirmation.')
+      ..addFlag('cleanup',
+          negatable: false, help: 'Delete old settings folders that were already migrated (never keystores).');
+  }
+  @override
+  final name = 'migrate';
+  @override
+  final description = 'Copy settings made by frk 0.2 (~/.config/flutter-release) into the frk store, '
+      'checking every copy. Nothing is moved or deleted.';
+  @override
+  final category = 'Set up';
+  @override
+  Future<int> run() async {
+    noPositional();
+    if (args.flag('cleanup')) {
+      if (args.flag('dry-run')) usageException('--cleanup and --dry-run cannot be combined.');
+      return migrateCleanup(yes: args.flag('yes'));
+    }
+    return migrate(dryRun: args.flag('dry-run'), yes: args.flag('yes'));
   }
 }
 

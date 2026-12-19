@@ -90,8 +90,31 @@ use the same names. See [ci.md](ci.md).
 frk 0.2 kept settings in `~/.config/flutter-release/<app>/android-signing.env`
 (moved by `FRK_CONFIG_HOME`) and keys in `~/.android-keys/<app>/`. These keep
 working: when the store has no settings for an app, frk reads the old file,
-and `frk doctor` mentions it. A later 0.3.0 change adds `frk migrate`, which
-copies an old setup into the store and verifies it.
+and prints a one-line reminder.
+
+To move to the store, run:
+
+```sh
+frk migrate --dry-run   # what would be copied
+frk migrate             # copy, after asking (--yes to skip the question)
+```
+
+For each app, `frk migrate` copies the keystore (and `upload-certificate.pem`
+next to it) into `apps/<app>/android/`, checks every copy by SHA-256, writes
+`signing.env` with the new keystore path (every other line, including comments
+and secret references, stays as it was), and then checks that the copied key
+opens and has the same certificate. Only then does frk use the store. If any
+check fails, frk keeps using the old settings.
+
+Nothing is moved or deleted. Each old folder gets a `MIGRATED.txt` saying
+where its settings went. A rerun skips apps already in the store, and finishes
+one that was interrupted. When you no longer need the old folders,
+`frk migrate --cleanup` deletes them. It never deletes a keystore, and it keeps
+any folder that still holds a file the settings use (a keystore or a `file:`
+password): delete the originals yourself once your backup is confirmed.
+
+Upgrading frk never changes your files by itself, and no installer is
+needed: the old location keeps working until you run `frk migrate`.
 
 ## Backing up
 

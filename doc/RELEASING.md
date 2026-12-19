@@ -254,7 +254,8 @@ A backup you have never restored doesn't count as a backup.
    `~/.config/flutter-release/` if you still use the frk 0.2 layout), for
    example from your password-manager backup or with an encrypted external
    disk. Secrets kept in the keychain or Secret Service come from your
-   password manager: save them again with `frk secrets set`.
+   password manager: save them again with `frk secrets set`. If you copied a
+   frk 0.2 layout, run `frk migrate` to move it into the store.
 3. Run `frk doctor --fix` in each app. It sets the permissions and checks every
    key opens.
 

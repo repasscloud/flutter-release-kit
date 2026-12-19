@@ -169,14 +169,14 @@ void _androidSigning(Report r, AppConfig cfg, {required bool fix, required DateT
     }
     if (located.kind == SigningSourceKind.legacy) {
       r.note('signing settings are in the frk 0.2 location ($file). They keep working; '
-          'new keys go to ${AndroidSigning.pathFor(a.secrets)}.');
+          'run `frk migrate` to copy them to ${AndroidSigning.pathFor(a.secrets)}.');
     }
   } else if (!AndroidSigning.environmentProvided) {
     r.bad('${AndroidSigning.pathFor(a.secrets)} not found (`frk keys init android`, or ${guidePart(3)})');
     return;
   }
   try {
-    final signing = AndroidSigning.load(a.secrets, repoRoot: cfg.root);
+    final signing = AndroidSigning.load(a.secrets, repoRoot: cfg.root, hint: false);
     r.ok('signing settings: ${signing.file}');
     _checkPrivate(r, p.dirname(signing.keystore), fix: fix);
     _checkPrivate(r, signing.keystore, fix: fix);
