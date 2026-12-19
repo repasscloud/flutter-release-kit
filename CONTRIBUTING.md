@@ -39,9 +39,12 @@ dart pub global activate --source path .
 ## Checks
 
 CI runs these on Linux only, to save runner minutes: pull requests get one
-quick job, and the slower checks run after a merge to main. macOS and Windows
-are commented out in `.github/workflows/ci.yml`. Run the checks before you
-push, on macOS too if you changed anything Apple-specific:
+quick job on the latest stable Dart, and the slower checks run after a merge to
+main. Those test on Dart stable, beta (allowed to fail), the three stable
+releases before the current one, and the lowest SDK `pubspec.yaml` allows. The
+list of releases is worked out on each run, so it never needs updating. macOS
+and Windows are commented out in `.github/workflows/ci.yml`. Run the checks
+before you push, on macOS too if you changed anything Apple-specific:
 
 ```sh
 dart format lib bin test tool

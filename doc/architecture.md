@@ -90,7 +90,8 @@ path does the rollback. frk never calls `exit()` from a signal handler.
   build, and a check that passwords never appear on a command line.
 - The end-to-end tests use POSIX shell scripts as fakes, so they run on macOS
   and Linux. They also run on Windows, but only the unit and CLI tests do
-  anything there. CI runs on Linux only for now.
+  anything there. CI runs on Linux only for now, on several Dart releases
+  (see `CONTRIBUTING.md`).
 
 ## Adding a command
 
