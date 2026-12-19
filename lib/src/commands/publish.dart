@@ -279,7 +279,10 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
       throw FrkException(
           'version code $versionCode is already on Google Play; bump the build number and release again.');
     }
-    final current = tracks.where((t) => t.name == req.track).firstOrNull ?? (throw _missingTrack(req.track));
+    // Standard tracks always exist (an empty one may not be listed); only a
+    // custom track can be missing.
+    final current = tracks.where((t) => t.name == req.track).firstOrNull ??
+        (standardTracks.contains(req.track) ? PlayTrack(req.track, const []) : throw _missingTrack(req.track));
     final planned = plannedTrackReleases(current, release);
     final kept = planned.skip(1).map((r) => PlayRelease.fromJson(r)).toList();
     final replaced = current.releases.where((r) => !kept.any((k) => identical(k.raw, r.raw))).toList();

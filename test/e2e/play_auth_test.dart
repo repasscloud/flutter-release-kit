@@ -566,6 +566,19 @@ void _tests() {
       expect(requests.where((q) => q.contains('/edits')), isEmpty);
     });
 
+    test('an empty standard track that Play does not list is still uploaded to', () async {
+      routes['PUT $edits/edit-1/tracks/beta'] = (200, {});
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'beta', '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(trackUpdate('beta')['releases'], [
+        {
+          'name': '1.0.0',
+          'versionCodes': ['7'],
+          'status': 'completed'
+        }
+      ]);
+    });
+
     test('a track Play does not have is refused before uploading', () async {
       final r = await run(['publish', 'google', 'upload', tag, '--track', 'qa-team', '--yes']);
       expect(r.exitCode, isNot(0));
