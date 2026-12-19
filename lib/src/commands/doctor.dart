@@ -13,6 +13,8 @@ import '../release_lock.dart';
 import '../report.dart';
 import '../secrets.dart';
 import '../store.dart';
+import 'keys_store.dart';
+import 'migrate.dart';
 import '../shell.dart';
 import '../version.dart';
 
@@ -105,7 +107,52 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
   }
 
   if (android) _androidSigning(r, cfg, fix: fix, now: now ?? DateTime.now());
+  _store(r, fix: fix, now: (now ?? DateTime.now()).toUtc());
   return _finish(r, json, cfg);
+}
+
+/// The frk store on this computer: layout version, permissions, team
+/// certificates and profiles that expire, and frk 0.2 settings not yet migrated.
+void _store(Report r, {required bool fix, required DateTime now}) {
+  final root = FrkStore.root;
+  final pending = planMigration().where((i) => i.migratable).map((i) => i.app).toList();
+  if (!Directory(root).existsSync() && pending.isEmpty) return;
+  r.section('frk store  ($root)');
+  if (Directory(root).existsSync()) {
+    try {
+      final version = FrkStore.schemaVersion();
+      version == null
+          ? r.note('store.yaml is missing (frk writes it the next time it saves something)')
+          : r.ok('layout version $version');
+    } on FrkException catch (e) {
+      r.bad(e.message);
+    }
+    var private = 0;
+    final entries = [Directory(root), ...Directory(root).listSync(recursive: true, followLinks: false)];
+    for (final e in entries) {
+      final bits = permissionBits(e.path);
+      if (bits == null || (bits & 0x3F) == 0) {
+        private++;
+        continue;
+      }
+      _checkPrivate(r, e.path, fix: fix);
+    }
+    if (private == entries.length) r.ok('all ${entries.length} files and folders are private');
+    for (final item in storeItems(android: false)) {
+      final day = item.validUntil?.toIso8601String().substring(0, 10);
+      switch (item.status(now)) {
+        case 'expired':
+          r.bad('${item.kind} ${p.basename(item.path)} (${item.usedBy}) expired on $day');
+        case 'expiring':
+          r.note('${item.kind} ${p.basename(item.path)} (${item.usedBy}) expires on $day');
+        case 'problem':
+          r.bad('${p.basename(item.path)} (${item.usedBy}): ${item.problem}');
+      }
+    }
+  }
+  if (pending.isNotEmpty) {
+    r.note('frk 0.2 settings not yet in the store: ${pending.join(', ')}. Run: frk migrate');
+  }
 }
 
 void _xcode(Report r, AppConfig cfg, {required bool ios}) {

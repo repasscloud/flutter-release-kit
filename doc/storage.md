@@ -28,9 +28,20 @@ it never holds paths to secrets or the secrets themselves.
 ```
 
 `<app>` is `android.secrets` in `release.yaml`, which defaults to `app`.
-`teams/` is filled by the publishing commands that come later in 0.3.0
-(`frk publish google`, `frk publish apple`); this page will describe those
-files when they exist.
+`<team>` is a name you choose; for Apple, use your team ID.
+
+Bring existing files in with `frk keys import` (the originals stay where they
+are):
+
+```sh
+frk keys import apple --team ABCDE12345 ~/.apple-keys/*.p12 ~/.apple-keys/*.cer ~/.apple-keys/*.provisionprofile
+frk keys import google --team my-company ~/Downloads/play-service-account.json
+frk keys status       # owner, fingerprint and expiry of everything in the store
+```
+
+App Store Connect API keys (`AuthKey_<id>.p8`) stay in
+`~/.appstoreconnect/private_keys/`, where Apple's own tools look for them.
+`frk doctor` warns when a team certificate or profile expires within 30 days.
 
 Folders are 700 and files 600, so only your user can open them. `frk doctor`
 checks this and `frk doctor --fix` corrects it.
