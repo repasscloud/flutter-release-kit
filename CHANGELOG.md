@@ -20,8 +20,28 @@ All notable changes to this package are documented here. The format follows
   Each problem names the command that fixes it. `frk doctor` does not run the
   fixes, which need `sudo` or a licence agreement.
 
+- The frk store: one place for signing material and credentials, the same on
+  every machine. It is at `~/.config/frk/` (`$XDG_CONFIG_HOME/frk`;
+  `%APPDATA%\frk` on Windows; `FRK_HOME` moves it), with a `store.yaml`
+  recording its layout version. `frk keys init android` now puts new keys in
+  `apps/<app>/android/`. See `doc/storage.md`.
+- `frk secrets set|exists|delete|list|ci-env` stores and checks secrets in the
+  macOS keychain, the Linux Secret Service (`secret-tool`), environment
+  variables or private files, without printing them or putting them on a
+  command line. Keychain items made with `security add-generic-password -a
+  "$USER" -s <name>` work as they are. The Windows Credential Manager follows
+  in #75.
+- Android signing settings can name their passwords as secret references
+  (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
+- On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,
+  `FRK_ANDROID_KEY_ALIAS` and `FRK_ANDROID_KEY_PASSWORD` can replace the
+  settings file.
+
 ### Changed
 
+- Setups made by frk 0.2 keep working: when the store has no settings for an
+  app, frk reads `~/.config/flutter-release/<app>/android-signing.env` as
+  before, and `frk doctor` says where new keys go.
 - frk's release principle now covers publishing. `frk build` and `frk release`
   stay offline and never contact a store. Uploading to a store becomes a
   separate, explicit `frk publish <provider>` step, with `--dry-run` for every

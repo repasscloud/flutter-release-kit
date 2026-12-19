@@ -51,7 +51,7 @@ Every target section (`android:`, `web:`, …) accepts:
 | --- | --- | --- | --- |
 | `application_id` | string, required | — | Must match `applicationId` in `android/app/build.gradle(.kts)`. Every release artefact is checked against it. |
 | `release_artifacts` | list of `aab`, `apk` | `[aab]` | `aab` for Google Play, `apk` for sideloading. Both are signed with the same key. |
-| `secrets` | string | the `app` value | The folder under `~/.config/flutter-release/` that holds `android-signing.env`. |
+| `secrets` | string | the `app` value | The app's folder in the frk store, `~/.config/frk/apps/<secrets>/` (and, for older setups, `~/.config/flutter-release/<secrets>/`). |
 | `upload_cert_sha256` | string | — | SHA-256 fingerprint of the upload certificate. It is public, not a secret. `frk doctor` prints it. Once it is pinned, a wrong keystore is caught before the build. |
 
 ## `dev:`
@@ -69,12 +69,19 @@ forces the release settings.
 
 ## Outside the repository
 
-Per-app secrets never live in the repository:
+Per-app secrets never live in the repository. They are in the frk store
+([storage.md](storage.md)), with folders 700 and files 600:
 
 | Path | Holds |
 | --- | --- |
-| `~/.android-keys/<app>/upload.p12` | The upload key (folder 700, file 600). |
-| `~/.config/flutter-release/<app>/android-signing.env` | Keystore path, alias and passwords (folder 700, file 600). Set `FRK_CONFIG_HOME` to move `~/.config/flutter-release`. |
+| `~/.config/frk/apps/<app>/android/upload.p12` | The upload key made by `frk keys init android`. |
+| `~/.config/frk/apps/<app>/android/signing.env` | Keystore path, alias, and passwords or references to them. |
+| `~/.config/flutter-release/<app>/android-signing.env` | The frk 0.2 location, still read when the store has no settings for the app. |
+
+In `signing.env`, `ANDROID_STORE_PASSWORD_REF` and `ANDROID_KEY_PASSWORD_REF`
+can name a secret instead of holding the password, for example
+`ANDROID_STORE_PASSWORD_REF=keychain:frk:my-app:android-store-password` (see
+[`frk secrets`](commands.md#frk-secrets)).
 
 [`templates/android-signing.env.example`](https://github.com/repasscloud/flutter-release-kit/blob/main/templates/android-signing.env.example)
 shows the settings file format.

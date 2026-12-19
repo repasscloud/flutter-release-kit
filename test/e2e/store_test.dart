@@ -1,0 +1,250 @@
+// The frk store, secret references and `frk secrets`.
+@TestOn('mac-os || linux')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../support/harness.dart';
+
+const _androidYaml = 'app: demo\ntargets: [android]\nandroid:\n  application_id: com.example.demo\n';
+
+void _private(String path) => Process.runSync('chmod', [FileSystemEntity.isDirectorySync(path) ? '700' : '600', path]);
+
+/// Writes [content] to [path] with every folder from [root] down made 700 and the file 600.
+void _writePrivate(String root, String path, String content) {
+  File(path).parent.createSync(recursive: true);
+  File(path).writeAsStringSync(content);
+  for (var dir = p.dirname(path); dir == root || p.isWithin(root, dir); dir = p.dirname(dir)) {
+    _private(dir);
+  }
+  _private(path);
+}
+
+void main() {
+  group('frk secrets with file: and env: references', () {
+    late Sandbox s;
+    setUp(() => s = Sandbox()..webApp(releaseYaml: _androidYaml));
+
+    test('set --stdin writes a private file; exists and delete report it; the value is never printed', () async {
+      final secret = p.join(s.root, 'secrets', 'play.txt');
+      final process = await s.startFrk(['secrets', 'set', 'file:$secret', '--stdin']);
+      process.stdin.write('s3cret value\n');
+      await process.stdin.close();
+      final out = await process.stdout.transform(utf8.decoder).join();
+      expect(await process.exitCode, 0, reason: out);
+      expect(out, isNot(contains('s3cret')));
+      expect(File(secret).readAsStringSync(), 's3cret value');
+      expect(File(secret).statSync().mode & 0x1FF, 0x180);
+
+      var r = s.frk(['secrets', 'exists', 'file:$secret']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', isNot(contains('s3cret')));
+
+      r = s.frk(['secrets', 'delete', 'file:$secret', '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(File(secret).existsSync(), isFalse);
+      expect(s.frk(['secrets', 'exists', 'file:$secret']).exitCode, 1);
+    });
+
+    test('env: references can be checked but not set', () {
+      expect(s.frk(['secrets', 'exists', 'env:FRK_TEST_TOKEN'], env: {'FRK_TEST_TOKEN': 'x'}).exitCode, 0);
+      expect(s.frk(['secrets', 'exists', 'env:FRK_TEST_TOKEN']).exitCode, 1);
+      final r = s.frk(['secrets', 'set', 'env:FRK_TEST_TOKEN', '--stdin']);
+      expect(r.exitCode, 1);
+      expect('${r.stderr}', contains('cannot set an environment variable'));
+    });
+
+    test('bad references are refused with the list of backends', () {
+      for (final bad in ['nocolon', 'vault:x', 'env:1BAD']) {
+        final r = s.frk(['secrets', 'exists', bad]);
+        expect(r.exitCode, 1, reason: '$bad\n${output(r)}');
+      }
+      expect('${s.frk(['secrets', 'exists', 'vault:x']).stderr}',
+          contains('keychain, secret-service, wincred, env, file'));
+    });
+
+    test('wincred: says it is not available yet and points to the issue', () {
+      final r = s.frk(['secrets', 'exists', 'wincred:x']);
+      expect(r.exitCode, 1);
+      expect('${r.stderr}', contains('issues/75'));
+    });
+
+    test('ci-env lists the Android variable names', () {
+      final r = s.frk(['secrets', 'ci-env', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      final names = [for (final v in (jsonDecode('${r.stdout}') as Map)['variables'] as List) (v as Map)['name']];
+      expect(names,
+          ['FRK_ANDROID_KEYSTORE', 'FRK_ANDROID_STORE_PASSWORD', 'FRK_ANDROID_KEY_ALIAS', 'FRK_ANDROID_KEY_PASSWORD']);
+    });
+
+    test('list reports a missing settings file and exits 1', () {
+      final r = s.frk(['secrets', 'list', '--json']);
+      expect(r.exitCode, 1, reason: output(r));
+      final doc = jsonDecode('${r.stdout}') as Map;
+      expect(doc['store'], s.frkHome);
+      expect(((doc['secrets'] as List).single as Map)['available'], isFalse);
+    });
+  });
+
+  group('keychain backend with a fake security tool', skip: Platform.isMacOS ? null : 'macOS only', () {
+    late Sandbox s;
+    setUp(() {
+      s = Sandbox()..webApp(releaseYaml: _androidYaml);
+      // Logs arguments and stdin separately, so the test can prove the value
+      // only ever travels on stdin.
+      s.fakeTool('security', '''
+echo "args: \$*" >> "${s.callLog}"
+case "\$1" in
+  -i) cat > "${s.root}/security-stdin" ;;
+  find-generic-password) [ -f "${s.root}/security-stdin" ] && printf 'from keychain\\n' || exit 44 ;;
+  delete-generic-password) rm -f "${s.root}/security-stdin" ;;
+esac
+''');
+    });
+
+    test('set sends the value on stdin only, and the existing token_* naming (service, \$USER) is used', () async {
+      final process =
+          await s.startFrk(['secrets', 'set', 'keychain:apple:developer-id-p12', '--stdin'], env: {'USER': 'alice'});
+      process.stdin.write(r'pa "ss\word');
+      await process.stdin.close();
+      expect(await process.exitCode, 0);
+      expect(s.calls().join('\n'), isNot(contains('pa ')));
+      expect(s.calls(), ['args: -i']);
+      expect(
+          File(p.join(s.root, 'security-stdin')).readAsStringSync(),
+          'add-generic-password -U -a "alice" -s "apple:developer-id-p12" -l "frk: apple:developer-id-p12" '
+          '-w "pa \\"ss\\\\word"\n');
+
+      final r = s.frk(['secrets', 'exists', 'keychain:apple:developer-id-p12'], env: {'USER': 'alice'});
+      expect(r.exitCode, 0, reason: output(r));
+      expect(s.calls().last, 'args: find-generic-password -a alice -s apple:developer-id-p12 -w');
+    });
+
+    test('an explicit @account overrides the user', () {
+      s.frk(['secrets', 'exists', 'keychain:svc@bob']);
+      expect(s.calls().last, 'args: find-generic-password -a bob -s svc -w');
+    });
+  });
+
+  group('secret-service backend with a fake secret-tool', skip: Platform.isLinux ? null : 'Linux only', () {
+    test('store reads the value on stdin; lookup returns it', () async {
+      final s = Sandbox()..webApp(releaseYaml: _androidYaml);
+      s.fakeTool('secret-tool', '''
+echo "args: \$*" >> "${s.callLog}"
+case "\$1" in
+  store) cat > "${s.root}/st" ;;
+  lookup) [ -f "${s.root}/st" ] && cat "${s.root}/st" || exit 1 ;;
+esac
+''');
+      final process =
+          await s.startFrk(['secrets', 'set', 'secret-service:frk:demo', '--stdin'], env: {'USER': 'alice'});
+      process.stdin.write('hunter2-long');
+      await process.stdin.close();
+      expect(await process.exitCode, 0);
+      expect(s.calls().join('\n'), isNot(contains('hunter2')));
+      expect(s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'}).exitCode, 0);
+    });
+  });
+
+  final hasKeytool = Process.runSync('which', ['keytool']).exitCode == 0;
+  group('Android signing from the store, the old location and CI variables',
+      skip: hasKeytool ? null : 'keytool not installed', () {
+    late Sandbox s;
+    late String keystore;
+    final password = 'throwaway-${Random.secure().nextInt(1 << 32).toRadixString(36)}';
+
+    String storeSettings() => p.join(s.frkHome, 'apps', 'demo', 'android', 'signing.env');
+    String legacySettings() => p.join(s.configHome, 'demo', 'android-signing.env');
+
+    setUp(() {
+      s = Sandbox()..webApp(releaseYaml: _androidYaml);
+      s.write('android/app/build.gradle', '// FRK_RELEASE_SIGNING snippet installed\n');
+      s.git(['add', '.']);
+      s.git(['commit', '-qm', 'android']);
+      final keyDir = Directory(p.join(s.root, 'keys'))..createSync();
+      _private(keyDir.path);
+      keystore = p.join(keyDir.path, 'upload.p12');
+      final r = Process.runSync('keytool', [
+        '-genkeypair', '-keystore', keystore, '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '2048', //
+        '-validity', '400', '-alias', 'upload', '-dname', 'CN=Frk Store Test, C=AU',
+        '-storepass', password, '-keypass', password,
+      ]);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      _private(keystore);
+    });
+
+    test('the old location still works, and doctor says where new keys go', () {
+      _writePrivate(s.configHome, legacySettings(),
+          'ANDROID_KEYSTORE=$keystore\nANDROID_STORE_PASSWORD=$password\nANDROID_KEY_ALIAS=upload\nANDROID_KEY_PASSWORD=$password\n');
+      final r = s.frk(['doctor']);
+      final out = '${r.stdout}';
+      expect(out, contains("key 'upload' opens: CN=Frk Store Test, C=AU"), reason: output(r));
+      expect(out, contains('frk 0.2 location'));
+      expect(out, contains(storeSettings()));
+      expect(out, isNot(contains(password)));
+    });
+
+    test('the store wins over the old location, and passwords can be file: references', () {
+      _writePrivate(s.configHome, legacySettings(), 'ANDROID_KEYSTORE=/nonexistent\n');
+      final secret = p.join(s.root, 'pw.txt');
+      _writePrivate(s.root, secret, '$password\n');
+      _writePrivate(
+          s.frkHome,
+          storeSettings(),
+          'ANDROID_KEYSTORE=$keystore\nANDROID_STORE_PASSWORD_REF=file:$secret\nANDROID_KEY_ALIAS=upload\n'
+          'ANDROID_KEY_PASSWORD_REF=file:$secret\n');
+      final r = s.frk(['doctor']);
+      expect('${r.stdout}', contains('signing settings: ${storeSettings()}'), reason: output(r));
+      expect('${r.stdout}', contains("key 'upload' opens"));
+      expect('${r.stdout}', isNot(contains('frk 0.2 location')));
+
+      final list = jsonDecode('${s.frk(['secrets', 'list', '--json']).stdout}') as Map;
+      expect([for (final u in list['secrets'] as List) (u as Map)['available']], [true, true]);
+    });
+
+    test('a password and its _REF together are refused', () {
+      _writePrivate(
+          s.frkHome,
+          storeSettings(),
+          'ANDROID_KEYSTORE=$keystore\nANDROID_STORE_PASSWORD=x\nANDROID_STORE_PASSWORD_REF=env:X\n'
+          'ANDROID_KEY_ALIAS=upload\nANDROID_KEY_PASSWORD=x\n');
+      final r = s.frk(['doctor']);
+      expect('${r.stdout}', contains('sets both ANDROID_STORE_PASSWORD and ANDROID_STORE_PASSWORD_REF'),
+          reason: output(r));
+    });
+
+    test('a missing referenced secret names the command that stores it', () {
+      _writePrivate(
+          s.frkHome,
+          storeSettings(),
+          'ANDROID_KEYSTORE=$keystore\nANDROID_STORE_PASSWORD_REF=env:FRK_TEST_MISSING\nANDROID_KEY_ALIAS=upload\n'
+          'ANDROID_KEY_PASSWORD=x\n');
+      final r = s.frk(['doctor']);
+      expect('${r.stdout}', contains('FRK_TEST_MISSING is not set'), reason: output(r));
+    });
+
+    test('CI can give FRK_ANDROID_* variables instead of a settings file', () {
+      final r = s.frk([
+        'doctor'
+      ], env: {
+        'FRK_ANDROID_KEYSTORE': keystore,
+        'FRK_ANDROID_STORE_PASSWORD': password,
+        'FRK_ANDROID_KEY_ALIAS': 'upload',
+        'FRK_ANDROID_KEY_PASSWORD': password,
+      });
+      expect('${r.stdout}', contains('signing settings: FRK_ANDROID_* environment variables'), reason: output(r));
+      expect('${r.stdout}', contains("key 'upload' opens"));
+      expect('${r.stdout}', isNot(contains(password)));
+    });
+
+    test('an incomplete set of CI variables names the missing one', () {
+      final r = s.frk(['doctor'], env: {'FRK_ANDROID_KEYSTORE': keystore, 'FRK_ANDROID_KEY_ALIAS': 'upload'});
+      expect('${r.stdout}', contains('missing FRK_ANDROID_STORE_PASSWORD'), reason: output(r));
+    });
+  });
+}

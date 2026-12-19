@@ -98,10 +98,47 @@ It exits with 1 if anything needs fixing.
 frk keys init android [--dname "CN=..., O=..., C=AU"]
 ```
 
-Creates a new upload key for this app in `~/.android-keys/<app>/upload.p12`.
-It also writes the private settings file
-`~/.config/flutter-release/<app>/android-signing.env`. It never overwrites a
-key. To use a key you already have, see guide part 3.3.
+Creates a new upload key for this app in the frk store, at
+`~/.config/frk/apps/<app>/android/upload.p12`. It also writes the private
+settings file `~/.config/frk/apps/<app>/android/signing.env`. It never
+overwrites a key, including one set up by frk 0.2 in
+`~/.config/flutter-release/<app>/`. To use a key you already have, see guide
+part 3.3. Where the store is: [storage.md](storage.md).
+
+## frk secrets
+
+```
+frk secrets set <backend>:<name> [--stdin]
+frk secrets exists <backend>:<name>
+frk secrets delete <backend>:<name> [--yes]
+frk secrets list [--json]
+frk secrets ci-env [--json]
+```
+
+Stores and checks passwords and tokens in this computer's secret store. frk
+never prints a secret and never takes one as a command-line argument.
+
+A secret reference is `<backend>:<name>`:
+
+| Backend | Where | Example |
+| --- | --- | --- |
+| `keychain` | macOS login keychain (generic password; account = your user, or `name@account`) | `keychain:frk:my-app:android-store-password` |
+| `secret-service` | Linux Secret Service (GNOME Keyring, KWallet) via `secret-tool` | `secret-service:frk:my-app:android-store-password` |
+| `wincred` | Windows Credential Manager. Not available yet ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | |
+| `env` | An environment variable (read only), for CI | `env:FRK_ANDROID_STORE_PASSWORD` |
+| `file` | The content of a private (600) file | `file:~/secrets/play-token.txt` |
+
+- `set` asks for the value twice without echoing it, or reads it from standard
+  input with `--stdin`. It replaces an older value.
+- `exists` exits 0 when the secret is stored and 1 when not.
+- `delete` asks first, unless you pass `--yes`.
+- `list` shows the secrets this app uses (from its signing settings) and
+  whether each is available. It exits 1 when one is missing.
+- `ci-env` prints the environment variable names a CI job sets instead of
+  local settings, never values.
+
+Keychain items made with `security add-generic-password -a "$USER" -s <name>`,
+for example by your own shell helpers, work as they are.
 
 ## frk version
 
@@ -353,7 +390,9 @@ holds no secrets, host names or absolute paths.
 | Variable | Used for |
 | --- | --- |
 | `FRK_FLUTTER` | The `flutter` executable to use. Otherwise frk uses the project's FVM SDK (`.fvmrc`), then `flutter` on `PATH`. |
-| `FRK_CONFIG_HOME` | Where per-app settings live (default `~/.config/flutter-release`). |
+| `FRK_HOME` | The frk store (default `~/.config/frk`, or `$XDG_CONFIG_HOME/frk`; `%APPDATA%\frk` on Windows). See [storage.md](storage.md). |
+| `FRK_CONFIG_HOME` | The frk 0.2 settings folder, still read when the store has no settings for an app (default `~/.config/flutter-release`). |
+| `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`, `FRK_ANDROID_KEY_ALIAS`, `FRK_ANDROID_KEY_PASSWORD` | Android signing on CI, used when no settings file exists. `frk secrets ci-env` lists them. |
 | `BUNDLETOOL_JAR` | bundletool's jar, for `frk install`, when `bundletool` isn't on `PATH`. |
 | `ANDROID_HOME`, `ANDROID_SDK_ROOT` | The Android SDK (for `apksigner`). |
 | `NO_COLOR` | Turns colour off. |

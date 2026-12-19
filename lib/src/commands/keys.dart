@@ -6,16 +6,18 @@ import '../android_tools.dart';
 import '../config.dart';
 import '../secrets.dart';
 import '../shell.dart';
+import '../store.dart';
 
 /// Creates a new Android upload key for this app and its signing settings file.
 Future<void> keysInitAndroid(AppConfig cfg, {String? dname}) async {
   final a = cfg.android ?? (throw FrkException('android is not a target in release.yaml.'));
   final settings = AndroidSigning.pathFor(a.secrets);
-  if (File(settings).existsSync()) {
-    throw FrkException('$settings already exists; this app already has a key. '
+  final existing = AndroidSigning.locateFile(a.secrets);
+  if (existing != null) {
+    throw FrkException('${existing.path} already exists; this app already has a key. '
         'frk never overwrites keys. Check it with: frk doctor');
   }
-  final keyDir = p.join(homeDir(), '.android-keys', cfg.app);
+  final keyDir = FrkStore.androidDir(a.secrets);
   final keystore = p.join(keyDir, 'upload.p12');
   final pem = p.join(keyDir, 'upload-certificate.pem');
   if (File(keystore).existsSync()) {
@@ -33,8 +35,7 @@ Future<void> keysInitAndroid(AppConfig cfg, {String? dname}) async {
   if (password.length < 12) throw FrkException('use at least 12 characters.');
   if (readSecret('Type it again: ') != password) throw FrkException('the passwords did not match.');
 
-  ensurePrivateDir(p.join(homeDir(), '.android-keys'));
-  ensurePrivateDir(keyDir);
+  FrkStore.ensureDir(keyDir);
   final env = childEnvironment(extra: {'FRK_KEYTOOL_PASS': password});
   captureOrThrow(
     'keytool',
@@ -71,20 +72,17 @@ Future<void> keysInitAndroid(AppConfig cfg, {String? dname}) async {
   );
   makePrivate(pem);
 
-  ensurePrivateDir(secretsRoot());
-  ensurePrivateDir(p.dirname(settings));
-  // Create the file private from the start, then write it.
-  File(settings).createSync();
-  makePrivate(settings);
   // PKCS12 keystores use one password for the store and the key.
-  File(settings).writeAsStringSync([
-    '# Android signing for ${cfg.app}. Read by frk; never commit or share this file.',
-    'ANDROID_KEYSTORE=$keystore',
-    'ANDROID_STORE_PASSWORD=$password',
-    'ANDROID_KEY_ALIAS=upload',
-    'ANDROID_KEY_PASSWORD=$password',
-    '',
-  ].join('\n'));
+  FrkStore.writePrivateFile(
+      settings,
+      [
+        '# Android signing for ${cfg.app}. Read by frk; never commit or share this file.',
+        'ANDROID_KEYSTORE=$keystore',
+        'ANDROID_STORE_PASSWORD=$password',
+        'ANDROID_KEY_ALIAS=upload',
+        'ANDROID_KEY_PASSWORD=$password',
+        '',
+      ].join('\n'));
 
   final cert = readSigningKey(AndroidSigning.load(a.secrets, repoRoot: cfg.root));
   info('''

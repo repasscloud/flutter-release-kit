@@ -3,8 +3,8 @@
 // Guide: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/RELEASING.md (part 3)
 //
 // Release signing is opt-in: only `frk release` sets FRK_RELEASE_SIGNING=1 and
-// the FRK_ANDROID_* variables (read from ~/.config/flutter-release/<app>/
-// android-signing.env, which is never inside the repository). Every other build
+// the FRK_ANDROID_* variables (from frk's signing settings in ~/.config/frk/,
+// which are never inside the repository). Every other build
 // – flutter run, flutter build, frk build, Android Studio – uses the debug key.
 // If FRK_RELEASE_SIGNING=1 is set but a value is missing, the build FAILS
 // instead of quietly signing with the debug key.

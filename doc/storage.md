@@ -1,0 +1,108 @@
+# Where frk keeps things
+
+frk keeps every signing key, certificate and credential it uses in one place:
+the **frk store**. The layout is the same on every machine and for every app,
+so a new computer, a new teammate or a CI job sets things up the same way.
+
+Nothing in the store belongs in a repository. `release.yaml` names the app;
+it never holds paths to secrets or the secrets themselves.
+
+## The store
+
+| OS | Default location |
+| --- | --- |
+| macOS, Linux | `~/.config/frk/` (or `$XDG_CONFIG_HOME/frk/` when that is set) |
+| Windows | `%APPDATA%\frk\` |
+
+`FRK_HOME` moves it anywhere, which is useful for CI and tests.
+
+```
+~/.config/frk/                              700
+  store.yaml                                600  schema_version of this layout
+  apps/<app>/android/upload.p12             600  the upload key (frk keys init android)
+  apps/<app>/android/upload-certificate.pem 600  its public certificate
+  apps/<app>/android/signing.env            600  keystore path, alias, passwords or references
+  apps/<app>/apple/                         700  app provisioning profiles
+  teams/<team>/apple/                       700  team certificates and App Store Connect settings
+  teams/<team>/google/                      700  Google Play service-account JSON
+```
+
+`<app>` is `android.secrets` in `release.yaml`, which defaults to `app`.
+`teams/` is filled by the publishing commands that come later in 0.3.0
+(`frk publish google`, `frk publish apple`); this page will describe those
+files when they exist.
+
+Folders are 700 and files 600, so only your user can open them. `frk doctor`
+checks this and `frk doctor --fix` corrects it.
+
+## Passwords and tokens
+
+A password can be written in `signing.env`, as frk 0.2 did, but it doesn't have
+to be. A **secret reference** points to a secret store instead:
+
+```
+ANDROID_KEYSTORE=~/.config/frk/apps/my-app/android/upload.p12
+ANDROID_KEY_ALIAS=upload
+ANDROID_STORE_PASSWORD_REF=keychain:frk:my-app:android-password
+ANDROID_KEY_PASSWORD_REF=keychain:frk:my-app:android-password
+```
+
+| Reference | Secret store | Works on |
+| --- | --- | --- |
+| `keychain:<name>` | The login keychain (a generic password with service `<name>` and account = your user; `<name>@<account>` picks another account) | macOS |
+| `secret-service:<name>` | GNOME Keyring or KWallet, via `secret-tool` | Linux desktops |
+| `wincred:<name>` | Windows Credential Manager. Not available yet ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | Windows |
+| `env:<VARIABLE>` | An environment variable | everywhere, mainly CI |
+| `file:<path>` | The content of a private (600) file | everywhere |
+
+Save and check secrets with [`frk secrets`](commands.md#frk-secrets):
+
+```sh
+frk secrets set keychain:frk:my-app:android-password    # asks twice, shows nothing
+frk secrets exists keychain:frk:my-app:android-password # exit 0 when stored
+frk secrets list                                        # what this app uses, and whether it's there
+```
+
+### If you already keep secrets in your shell setup
+
+Shell helpers that store secrets with
+`security add-generic-password -a "$USER" -s <name> ...` keep working, and frk
+reads the same items: `keychain:<name>`. Nothing needs to move. Exports of
+secrets in `~/.zshrc` or `~/.bashrc` work too, as `env:` references, but they
+put the values in every program's environment. The keychain or Secret Service
+is safer.
+
+## On CI
+
+A CI job has no keychain. Give frk environment variables instead:
+
+```sh
+frk secrets ci-env     # prints the variable names this app needs (never values)
+```
+
+For Android signing these are `FRK_ANDROID_KEYSTORE` (a path the job writes the
+keystore to, outside the checkout), `FRK_ANDROID_STORE_PASSWORD`,
+`FRK_ANDROID_KEY_ALIAS` and `FRK_ANDROID_KEY_PASSWORD`. A laptop and a CI job
+use the same names. See [ci.md](ci.md).
+
+## Setups made by frk 0.2
+
+frk 0.2 kept settings in `~/.config/flutter-release/<app>/android-signing.env`
+(moved by `FRK_CONFIG_HOME`) and keys in `~/.android-keys/<app>/`. These keep
+working: when the store has no settings for an app, frk reads the old file,
+and `frk doctor` mentions it. A later 0.3.0 change adds `frk migrate`, which
+copies an old setup into the store and verifies it.
+
+## Backing up
+
+The store is only on this computer. For each app, keep one password-manager
+entry with:
+
+- the keystore (`upload.p12` or `.jks`) and `upload-certificate.pem`, as
+  attachments;
+- the keystore password, key alias and key password;
+- the SHA-256 fingerprint `frk doctor` prints.
+
+Secrets kept in the keychain or Secret Service aren't in the store folder, so
+they must be in the password manager too. Then check the backup restores (guide
+part 2.4).

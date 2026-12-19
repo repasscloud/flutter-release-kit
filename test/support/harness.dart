@@ -62,6 +62,7 @@ class Sandbox {
   String get repo => p.join(root, 'app');
   String get bin => p.join(root, 'bin');
   String get configHome => p.join(root, 'config');
+  String get frkHome => p.join(root, 'frk');
 
   /// A log of every fake tool invocation, one line per call.
   String get callLog => p.join(root, 'calls.log');
@@ -125,6 +126,7 @@ exit 0
   Map<String, String> env([Map<String, String> extra = const {}]) => {
         'PATH': '$bin${Platform.isWindows ? ';' : ':'}${Platform.environment['PATH']}',
         'FRK_CONFIG_HOME': configHome,
+        'FRK_HOME': frkHome,
         'NO_COLOR': '1',
         ...extra,
       };

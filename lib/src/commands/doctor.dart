@@ -12,6 +12,7 @@ import '../output.dart';
 import '../release_lock.dart';
 import '../report.dart';
 import '../secrets.dart';
+import '../store.dart';
 import '../shell.dart';
 import '../version.dart';
 
@@ -154,20 +155,29 @@ void _androidSigning(Report r, AppConfig cfg, {required bool fix, required DateT
     }
   }
 
-  final root = secretsRoot();
-  final file = AndroidSigning.pathFor(a.secrets);
-  final dir = p.dirname(file);
-  for (final path in [root, dir, file]) {
-    if (!FileSystemEntity.isDirectorySync(path) && !File(path).existsSync()) continue;
-    _checkPrivate(r, path, fix: fix);
-  }
-  if (!File(file).existsSync()) {
-    r.bad('$file not found (`frk keys init android`, or ${guidePart(3)})');
+  final located = AndroidSigning.locateFile(a.secrets);
+  if (located != null) {
+    final file = located.path;
+    final root = located.kind == SigningSourceKind.store ? FrkStore.root : FrkStore.legacyRoot;
+    final paths = <String>[root];
+    for (var dir = p.dirname(file); p.isWithin(root, dir); dir = p.dirname(dir)) {
+      paths.insert(1, dir);
+    }
+    for (final path in [...paths, file]) {
+      if (!FileSystemEntity.isDirectorySync(path) && !File(path).existsSync()) continue;
+      _checkPrivate(r, path, fix: fix);
+    }
+    if (located.kind == SigningSourceKind.legacy) {
+      r.note('signing settings are in the frk 0.2 location ($file). They keep working; '
+          'new keys go to ${AndroidSigning.pathFor(a.secrets)}.');
+    }
+  } else if (!AndroidSigning.environmentProvided) {
+    r.bad('${AndroidSigning.pathFor(a.secrets)} not found (`frk keys init android`, or ${guidePart(3)})');
     return;
   }
   try {
     final signing = AndroidSigning.load(a.secrets, repoRoot: cfg.root);
-    r.ok('signing settings: $file');
+    r.ok('signing settings: ${signing.file}');
     _checkPrivate(r, p.dirname(signing.keystore), fix: fix);
     _checkPrivate(r, signing.keystore, fix: fix);
     final cert = readSigningKey(signing);

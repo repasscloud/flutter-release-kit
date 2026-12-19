@@ -65,7 +65,7 @@ is the most common release problem.
 | Key | Where it lives | Used for |
 | --- | --- | --- |
 | **Debug key** | `~/.android/debug.keystore`, created automatically by the Android SDK | `flutter run`, `frk run`, `frk build`. Never for anything you give to users. frk refuses to release a debug-signed build |
-| **Upload key** | `~/.android-keys/<app>/upload.p12` (yours) | `frk release` signs the `.aab` with it, which proves to Google the upload came from you |
+| **Upload key** | `~/.config/frk/apps/<app>/android/upload.p12` (yours) | `frk release` signs the `.aab` with it, which proves to Google the upload came from you |
 | **App signing key** | Held by Google (Play App Signing) | Google re-signs your app with it before sending it to phones |
 
 - **Play App Signing** is what lets Google keep the real signing key. You
@@ -77,7 +77,7 @@ is the most common release problem.
   can only install an update over an existing app if both are signed with the
   *same* key. Such apps upload their own key to Google ("Use a different key"
   in Play Console). The Play build and the GitHub APK then match. For these
-  apps, the key in `~/.android-keys` *is* the app signing key, so **it must
+  apps, the upload key *is* the app signing key, so **it must
   never be lost**.
 
 ### One key per app
@@ -89,18 +89,22 @@ Every app gets its own key:
 - Existing apps can't change their app signing key, so there is nothing to
   gain by sharing one.
 
-Every app uses the same layout:
+Every app uses the same layout, in the frk store ([storage.md](storage.md)):
 
 ```
-~/.android-keys/                         mode 700  (only you can open it)
-  <app>/upload.p12                       mode 600  (only you can read it)
-  <app>/upload-certificate.pem           mode 600  (public certificate; Google asks for it on a key reset)
-~/.config/flutter-release/               mode 700
-  <app>/android-signing.env              mode 600  (path, alias and passwords)
+~/.config/frk/                           mode 700  (only you can open it)
+  apps/<app>/android/upload.p12          mode 600  (only you can read it)
+  apps/<app>/android/upload-certificate.pem
+                                         mode 600  (public certificate; Google asks for it on a key reset)
+  apps/<app>/android/signing.env         mode 600  (path, alias, and passwords or references)
 ```
+
+Setups made by frk 0.2 (`~/.android-keys/<app>/` and
+`~/.config/flutter-release/<app>/android-signing.env`) keep working; frk reads
+them when the store has no settings for the app.
 
 - Nothing secret is ever inside a repository. `frk` reads
-  `android-signing.env` and passes the values **only** to the Gradle process
+  `signing.env` and passes the values **only** to the Gradle process
   that signs the build. They are never written to disk elsewhere or printed.
 - Mode `700` means only your user can open the folder, and `600` means only
   your user can read the file.
@@ -217,16 +221,16 @@ that's Dart checking the toolkit's packages. It's harmless.
 `frk keys init` and `frk doctor --fix` do this for you. To do it by hand:
 
 ```sh
-mkdir -p ~/.android-keys ~/.config/flutter-release
-chmod 700 ~/.android-keys ~/.config/flutter-release
+mkdir -p ~/.config/frk
+chmod 700 ~/.config/frk
 ```
 
 ### 2.4 Back up your keys, and check the backup works
 
 For each app, keep these together in one password-manager entry:
 
-- `~/.android-keys/<app>/upload.p12` (or `.jks`), as an attachment;
-- `~/.android-keys/<app>/upload-certificate.pem`, as an attachment, if present;
+- `~/.config/frk/apps/<app>/android/upload.p12` (or `.jks`), as an attachment;
+- `upload-certificate.pem` from the same folder, as an attachment, if present;
 - the keystore password, the key alias and the key password;
 - the SHA-256 fingerprint that `frk doctor` prints.
 
@@ -246,8 +250,11 @@ A backup you have never restored doesn't count as a backup.
 ### 2.5 Moving to a new computer
 
 1. Repeat 2.1 and 2.2.
-2. Copy `~/.android-keys/` and `~/.config/flutter-release/` across, for example
-   from your password-manager backup or with an encrypted external disk.
+2. Copy `~/.config/frk/` across (and `~/.android-keys/` and
+   `~/.config/flutter-release/` if you still use the frk 0.2 layout), for
+   example from your password-manager backup or with an encrypted external
+   disk. Secrets kept in the keychain or Secret Service come from your
+   password manager: save them again with `frk secrets set`.
 3. Run `frk doctor --fix` in each app. It sets the permissions and checks every
    key opens.
 
@@ -344,10 +351,10 @@ frk keys init android
 It asks for certificate details (your business name, city, state, country) and
 a password of 12+ characters, typed twice and never shown. Then it:
 
-1. Creates `~/.android-keys/<app>/upload.p12`: a PKCS12 file holding a 4096-bit
-   RSA key valid for about 27 years, with alias `upload`.
-2. Exports `~/.android-keys/<app>/upload-certificate.pem`.
-3. Writes `~/.config/flutter-release/<app>/android-signing.env`.
+1. Creates `~/.config/frk/apps/<app>/android/upload.p12`: a PKCS12 file
+   holding a 4096-bit RSA key valid for about 27 years, with alias `upload`.
+2. Exports `upload-certificate.pem` next to it.
+3. Writes `signing.env` next to it.
 4. Sets the folders to 700 and the files to 600.
 5. Prints the SHA-256 fingerprint.
 
@@ -365,10 +372,10 @@ frk never overwrites an existing key. Immediately afterwards:
 1. Create the settings file. `umask 077` makes the new file private from the
    start:
    ```sh
-   mkdir -p ~/.config/flutter-release/<app>
+   mkdir -p ~/.config/frk/apps/<app>/android
    umask 077
-   cat > ~/.config/flutter-release/<app>/android-signing.env <<'EOF'
-   ANDROID_KEYSTORE=/Users/you/.android-keys/<app>/upload.p12
+   cat > ~/.config/frk/apps/<app>/android/signing.env <<'EOF'
+   ANDROID_KEYSTORE=/Users/you/.config/frk/apps/<app>/android/upload.p12
    ANDROID_STORE_PASSWORD=...
    ANDROID_KEY_ALIAS=...
    ANDROID_KEY_PASSWORD=...
@@ -380,7 +387,12 @@ frk never overwrites an existing key. Immediately afterwards:
 3. Delete any old copy of these values that's inside the repository, such as
    `android/key.properties`. `frk doctor` warns while one exists.
 
-The format of `android-signing.env`:
+To keep the passwords out of the file, store them with
+`frk secrets set keychain:frk:<app>:android-password` (or `secret-service:` on
+Linux) and write `ANDROID_STORE_PASSWORD_REF=keychain:frk:<app>:android-password`
+and `ANDROID_KEY_PASSWORD_REF=...` instead of the two password lines.
+
+The format of `signing.env`:
 
 - one `KEY=value` per line;
 - no quotes;
@@ -602,8 +614,8 @@ Releasing: android
 Key: CN=Example Pty Ltd, O=Example Pty Ltd, C=AU
 SHA-256: B4:7A:...:98:8E
 ```
-- frk reads `~/.config/flutter-release/<app>/android-signing.env`. The file
-  must be private (mode 600) and the keystore must be outside the repository.
+- frk reads `~/.config/frk/apps/<app>/android/signing.env` (or the frk 0.2
+  file, or `FRK_ANDROID_*` variables on CI). The file must be private (mode 600) and the keystore must be outside the repository.
 - It opens the key with `keytool`. A wrong password or alias fails here, in
   seconds, not after a 2-minute build.
 - If `upload_cert_sha256` is pinned, the key must match it. This catches using
@@ -863,11 +875,11 @@ It helps to keep drafts of these answers, and the store images, in each app's
 
 ### 8.1 "keytool could not open alias ... (wrong password or alias?)"
 
-The password or alias in `android-signing.env` is wrong.
+The password or alias in `signing.env` (or `android-signing.env`) is wrong.
 
-1. List what's in the keystore:
+1. List what's in the keystore (`frk doctor` prints its path):
    ```sh
-   keytool -list -keystore ~/.android-keys/<app>/upload.p12
+   keytool -list -keystore ~/.config/frk/apps/<app>/android/upload.p12
    ```
 2. Type the password. The alias is the name before `, PrivateKeyEntry`.
 3. Correct the file. Watch for a trailing space: values are taken exactly as
