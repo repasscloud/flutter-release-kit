@@ -42,6 +42,11 @@ All notable changes to this package are documented here. The format follows
 - `frk doctor` checks the frk store: layout version, private permissions for
   every file (`--fix` corrects them), team certificates and profiles expired
   or expiring within 30 days, and frk 0.2 settings not yet migrated.
+- Setup guides for macOS, Linux and Windows (`doc/setup/`), with the same
+  steps on each: install, toolchain, secret store, Android upload key, Apple
+  certificates (macOS), Play service account, checks, a new machine, coming
+  from frk 0.2, and CI. `frk doctor` links the guide for this OS when it finds
+  a problem.
 - Android signing settings can name their passwords as secret references
   (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,

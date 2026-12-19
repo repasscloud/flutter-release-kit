@@ -82,6 +82,16 @@ void main() {
           ['FRK_ANDROID_KEYSTORE', 'FRK_ANDROID_STORE_PASSWORD', 'FRK_ANDROID_KEY_ALIAS', 'FRK_ANDROID_KEY_PASSWORD']);
     });
 
+    test('doctor links the setup guide for this OS when it finds a problem', () {
+      final r = s.frk(['doctor']);
+      expect(r.exitCode, 1, reason: output(r));
+      final os = Platform.isMacOS ? 'macos' : 'linux';
+      expect(
+          '${r.stdout}',
+          contains(
+              'Setting up this computer: https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/$os.md'));
+    });
+
     test('list reports a missing settings file and exits 1', () {
       final r = s.frk(['secrets', 'list', '--json']);
       expect(r.exitCode, 1, reason: output(r));

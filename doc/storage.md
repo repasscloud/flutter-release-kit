@@ -1,5 +1,8 @@
 # Where frk keeps things
 
+Setting up a computer step by step: [macOS](setup/macos.md),
+[Linux](setup/linux.md), [Windows](setup/windows.md).
+
 frk keeps every signing key, certificate and credential it uses in one place:
 the **frk store**. The layout is the same on every machine and for every app,
 so a new computer, a new teammate or a CI job sets things up the same way.

@@ -147,6 +147,10 @@ So on your Mac, `frk release vX.Y.Z --all` can't include windows or linux.
 
 Do this once per computer.
 
+The short, per-OS checklists are in [setup/macos.md](setup/macos.md),
+[setup/linux.md](setup/linux.md) and [setup/windows.md](setup/windows.md);
+this part explains each step in detail.
+
 ### 2.1 Install the tools
 
 1. **Flutter.** Follow https://docs.flutter.dev/get-started/install. Then

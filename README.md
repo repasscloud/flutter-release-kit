@@ -82,6 +82,11 @@ dart pub global activate flutter_release_kit
 Make sure `~/.pub-cache/bin` is on your `PATH` (Dart prints the line to add),
 then run `frk --help`.
 
+Step-by-step setup for a new computer, the same for every developer:
+[macOS](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/macos.md) ·
+[Linux](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/linux.md) ·
+[Windows](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/setup/windows.md).
+
 You also need:
 - Flutter;
 - a JDK 17+ (for `keytool`);

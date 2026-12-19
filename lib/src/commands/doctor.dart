@@ -181,6 +181,7 @@ int _finish(Report r, bool json, AppConfig? cfg) {
     });
   } else {
     r.summary();
+    if (r.problems > 0) info('Setting up this computer: ${setupGuideUrl()}');
   }
   return r.exitCode;
 }
