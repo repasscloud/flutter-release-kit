@@ -70,6 +70,14 @@ frk doctor [--fix] [--json]
 
 Checks:
 - the tools;
+- for Android: that the Android SDK licence is accepted (a warning, since
+  Flutter may be set to use another SDK);
+- on macOS, for iOS and macOS apps: that Xcode (not only the Command Line
+  Tools) is selected, its licence is accepted and its first launch is done; for
+  iOS, that the iOS SDK can be found and the iOS platform matching it is
+  installed; and, when the app
+  has an `ios/Podfile` or `macos/Podfile`, that CocoaPods runs. Each problem
+  names the command that fixes it. frk never runs these fixes itself;
 - `release.yaml` and the pubspec version;
 - the Gradle snippet;
 - that the signing key opens and matches `upload_cert_sha256`;

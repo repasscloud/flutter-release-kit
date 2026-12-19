@@ -166,9 +166,16 @@ Do this once per computer.
    These provide `apksigner`, `adb` and `apkanalyzer`.
 4. **macOS only: Xcode** from the App Store. Then run:
    ```sh
-   sudo xcode-select --switch /Applications/Xcode.app
+   sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+   sudo xcodebuild -license
    sudo xcodebuild -runFirstLaunch
+   xcodebuild -downloadPlatform iOS   # for iOS apps
    ```
+   If the app has an `ios/Podfile` or `macos/Podfile`, also install CocoaPods
+   (`brew install cocoapods`). An app that uses only Swift Package Manager does
+   not need it. For Android, accept the SDK licence with
+   `flutter doctor --android-licenses`. `frk doctor` (section 3.4) checks all
+   of this from the app folder and prints the command for anything missing.
 5. **Git**, with your name and email set:
    ```sh
    git config --global user.name "..."

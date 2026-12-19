@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../android_tools.dart';
+import '../apple_tools.dart';
 import '../config.dart';
 import '../flutter_sdk.dart';
 import '../git.dart';
@@ -59,9 +60,25 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
     which('keytool') == null ? r.bad('keytool is not on PATH (install a JDK 17+)') : r.ok('keytool');
     findApksigner() == null ? r.bad('apksigner not found (Android SDK build-tools)') : r.ok('apksigner');
     findAdb() == null ? r.note('adb not found (needed to deploy to Android devices)') : r.ok('adb');
+    final sdk = androidSdk();
+    if (sdk != null) {
+      // A note, not a problem: Flutter may use another SDK (`flutter config --android-sdk`).
+      androidSdkLicenceAccepted(sdk)
+          ? r.ok('Android SDK licence accepted ($sdk)')
+          : r.note('the Android SDK licence has not been accepted in $sdk. '
+              'Run: flutter doctor --android-licenses');
+    } else {
+      r.note('Android SDK not found, so its licence was not checked (set ANDROID_HOME)');
+    }
   }
-  if (Platform.isMacOS && (cfg.targets.contains(Target.ios) || cfg.targets.contains(Target.macos))) {
-    which('xcrun') == null ? r.bad('Xcode command line tools are missing') : r.ok('xcrun (Xcode)');
+  final ios = cfg.targets.contains(Target.ios);
+  if (Platform.isMacOS && (ios || cfg.targets.contains(Target.macos))) {
+    if (which('xcrun') == null) {
+      r.bad('Xcode command line tools are missing');
+    } else {
+      r.ok('xcrun (Xcode)');
+      _xcode(r, cfg, ios: ios);
+    }
   }
 
   r.section('App: ${cfg.app}  (${cfg.root})');
@@ -88,6 +105,20 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
 
   if (android) _androidSigning(r, cfg, fix: fix, now: now ?? DateTime.now());
   return _finish(r, json, cfg);
+}
+
+void _xcode(Report r, AppConfig cfg, {required bool ios}) {
+  r.section('Xcode');
+  final checks = [
+    ...xcodeChecks(ios: ios),
+    ...cocoapodsChecks(
+      podfiles(cfg.root, cfg.targets),
+      which('pod') == null ? null : capture('pod', ['--version']),
+    ),
+  ];
+  for (final c in checks) {
+    c.ok ? r.ok(c.message) : r.bad(c.message);
+  }
 }
 
 int _finish(Report r, bool json, AppConfig? cfg) {
