@@ -957,6 +957,19 @@ void _tests() {
       expect(wrote(), isFalse);
     });
 
+    test('a description saved with CRLF line endings matches Play and fits the limit', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final f = File(p.join(s.repo, 'store/google/en-US/full_description.txt'));
+      f.writeAsStringSync(f.readAsStringSync().replaceAll('\n', '\r\n'));
+      var r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty);
+
+      f.writeAsStringSync('${'x' * 4000}\r\n');
+      r = await run(['publish', 'google', 'listing', 'diff']);
+      expect('${r.stderr}', isNot(contains('4001')), reason: output(r));
+    });
+
     test('pull keeps local edits unless --force', () async {
       expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
       File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');

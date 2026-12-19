@@ -127,8 +127,12 @@ Map<String, String> _fields(String path, Map<String, String> keys) {
   return out;
 }
 
-/// Text files end with one newline that is not part of the value.
-String _fromTextFile(String text) => text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
+/// Text files end with one newline that is not part of the value. A file
+/// saved with Windows line endings (CRLF) reads the same as one with LF.
+String _fromTextFile(String text) {
+  final lf = text.replaceAll('\r\n', '\n');
+  return lf.endsWith('\n') ? lf.substring(0, lf.length - 1) : lf;
+}
 
 /// A single-line YAML file of `key: "value"` lines (JSON-quoted, so any text
 /// round-trips), in a fixed order.
