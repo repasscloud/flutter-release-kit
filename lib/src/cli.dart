@@ -11,6 +11,7 @@ import 'commands/install.dart';
 import 'commands/keys.dart';
 import 'commands/keys_store.dart';
 import 'commands/migrate.dart';
+import 'commands/publish.dart';
 import 'commands/release.dart';
 import 'commands/secrets.dart';
 import 'commands/verify.dart';
@@ -78,6 +79,7 @@ class FrkRunner extends CommandRunner<int> {
       ReleaseCommand(),
       InstallCommand(),
       VerifyCommand(),
+      PublishCommand(),
       ChangelogCommand(),
       CompletionCommand(),
     ]) {
@@ -419,6 +421,58 @@ class KeysImportCommand extends FrkCommand {
     if (rest.isEmpty || !importExtensions.containsKey(rest.first)) usageException('use: $invocation');
     final team = args.option('team') ?? (throw UsageException('--team is required.', usage));
     return keysImport(rest.first, team, rest.sublist(1), dryRun: args.flag('dry-run'), yes: args.flag('yes'));
+  }
+}
+
+class PublishCommand extends FrkCommand {
+  PublishCommand() {
+    addSubcommand(PublishGoogleCommand());
+  }
+  @override
+  final name = 'publish';
+  @override
+  final description = 'Take a release to an online store (only when you ask; build and release never do).';
+  @override
+  final category = 'Publish';
+}
+
+class PublishGoogleCommand extends FrkCommand {
+  PublishGoogleCommand() {
+    addSubcommand(PublishGoogleAuthCommand());
+  }
+  @override
+  final name = 'google';
+  @override
+  final description = 'Google Play.';
+}
+
+class PublishGoogleAuthCommand extends FrkCommand {
+  PublishGoogleAuthCommand() {
+    addSubcommand(PublishGoogleAuthValidateCommand());
+  }
+  @override
+  final name = 'auth';
+  @override
+  final description = 'Google Play credentials.';
+}
+
+class PublishGoogleAuthValidateCommand extends FrkCommand {
+  PublishGoogleAuthValidateCommand() {
+    argParser
+      ..addOption('credentials',
+          valueHelp: 'key.json',
+          help: 'Service-account key to use (default: FRK_PLAY_SERVICE_ACCOUNT, then android.play in release.yaml).')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'validate';
+  @override
+  final description = 'Sign in with the service account and check it can read this app. Changes nothing.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleAuthValidate(credentials: args.option('credentials'), json: Output.json);
   }
 }
 

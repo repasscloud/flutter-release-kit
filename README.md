@@ -251,7 +251,7 @@ The first line gives editors completion and validation. Every setting is in the
 <details>
 <summary><b>FAQ</b></summary>
 
-**Does frk upload to Google Play or the App Store?**
+**Does frk upload to Google Play or the App Store?** (see [publishing](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/publishing.md))
 Not from `frk build` or `frk release`: they produce verified, signed files and
 never contact a store. Uploading is a separate, opt-in step, `frk publish
 <provider>`, being added in 0.3.0 (Google Play first, then App Store Connect).

@@ -64,7 +64,7 @@ see guide part 3.3, or `frk migrate` for a frk 0.2 setup.
 
 ## 5. Google Play service account (per team)
 
-For `frk publish google` (later in 0.3.0):
+For `frk publish google` ([publishing.md](../publishing.md#google-play)):
 
 ```sh
 frk keys import google --team <name> ~/Downloads/<service-account>.json

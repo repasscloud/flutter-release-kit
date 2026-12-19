@@ -105,12 +105,32 @@
         },
         "secrets": {
           "type": "string",
-          "description": "Folder under ~/.config/flutter-release/ holding android-signing.env. Default: the app name."
+          "description": "The app's folder in the frk store, ~/.config/frk/apps/<secrets>/ (and the frk 0.2 folder ~/.config/flutter-release/<secrets>/). Default: the app name."
         },
         "upload_cert_sha256": {
           "type": "string",
           "pattern": "^([0-9A-Fa-f]{2}:?){32}$",
           "description": "SHA-256 fingerprint of the upload certificate (public). `frk doctor` prints it."
+        },
+        "play": {
+          "type": "object",
+          "description": "Google Play publishing (frk publish google): which service-account key in the frk store to use.",
+          "additionalProperties": false,
+          "required": [
+            "team"
+          ],
+          "properties": {
+            "team": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "description": "The frk store folder teams/<team>/google/ holding the service-account key."
+            },
+            "service_account": {
+              "type": "string",
+              "pattern": "^[^/\\\\]+\\.json$",
+              "description": "The key's file name in that folder; optional when it holds exactly one .json."
+            }
+          }
         }
       }
     },

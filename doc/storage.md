@@ -42,6 +42,10 @@ frk keys import google --team my-company ~/Downloads/play-service-account.json
 frk keys status       # owner, fingerprint and expiry of everything in the store
 ```
 
+`frk publish google` reads the service-account key from `teams/<team>/google/`,
+where `<team>` is `android.play.team` in `release.yaml`
+([publishing.md](publishing.md#google-play)).
+
 App Store Connect API keys (`AuthKey_<id>.p8`) stay in
 `~/.appstoreconnect/private_keys/`, where Apple's own tools look for them.
 `frk doctor` warns when a team certificate or profile expires within 30 days.

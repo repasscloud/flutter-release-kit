@@ -194,6 +194,21 @@ a terminal). `--dry-run` only shows the plan.
 `--cleanup` deletes old settings folders that were migrated. It never deletes
 a keystore, and keeps a folder that still holds a file the settings use. Details: [storage.md](storage.md#setups-made-by-frk-02).
 
+## frk publish google auth validate
+
+```
+frk publish google auth validate [--credentials <key.json>] [--json]
+```
+
+Signs in to Google with the app's service account and checks it can read the
+app in Google Play: it opens a temporary edit, lists the tracks and discards
+the edit uncommitted. Nothing in Play Console changes. The key comes from
+`--credentials`, then `FRK_PLAY_SERVICE_ACCOUNT`, then `android.play` in
+`release.yaml` (the frk store's `teams/<team>/google/`). Failures say what to
+fix: a revoked key or wrong clock, the API not enabled, missing Play Console
+access (Google Cloud IAM roles don't grant it), or an app Play doesn't know.
+Exits 1 when a check fails. Setup: [publishing.md](publishing.md#google-play).
+
 ## frk version
 
 ```
@@ -446,6 +461,8 @@ holds no secrets, host names or absolute paths.
 | `FRK_FLUTTER` | The `flutter` executable to use. Otherwise frk uses the project's FVM SDK (`.fvmrc`), then `flutter` on `PATH`. |
 | `FRK_HOME` | The frk store (default `~/.config/frk`, or `$XDG_CONFIG_HOME/frk`; `%APPDATA%\frk` on Windows). See [storage.md](storage.md). |
 | `FRK_CONFIG_HOME` | The frk 0.2 settings folder, still read when the store has no settings for an app (default `~/.config/flutter-release`). |
+| `FRK_PLAY_SERVICE_ACCOUNT` | Path of a Google Play service-account key, for `frk publish google` (before `android.play`). |
+| `FRK_PLAY_API_URL` | Replaces the Android Publisher API address (for tests; only `https:` or a loopback address). |
 | `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`, `FRK_ANDROID_KEY_ALIAS`, `FRK_ANDROID_KEY_PASSWORD` | Android signing on CI, used when no settings file exists. `frk secrets ci-env` lists them. |
 | `BUNDLETOOL_JAR` | bundletool's jar, for `frk install`, when `bundletool` isn't on `PATH`. |
 | `ANDROID_HOME`, `ANDROID_SDK_ROOT` | The Android SDK (for `apksigner`). |

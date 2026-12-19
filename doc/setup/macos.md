@@ -77,7 +77,7 @@ look for them. frk's App Store Connect commands come later in 0.3.0.
 
 ## 6. Google Play service account (per team)
 
-When `frk publish google` lands (later in 0.3.0) it uses a service-account key:
+`frk publish google` uses a service-account key ([publishing.md](../publishing.md#google-play)):
 
 ```sh
 frk keys import google --team <name> ~/Downloads/<service-account>.json

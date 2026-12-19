@@ -52,6 +52,7 @@ Every target section (`android:`, `web:`, …) accepts:
 | `application_id` | string, required | — | Must match `applicationId` in `android/app/build.gradle(.kts)`. Every release artefact is checked against it. |
 | `release_artifacts` | list of `aab`, `apk` | `[aab]` | `aab` for Google Play, `apk` for sideloading. Both are signed with the same key. |
 | `secrets` | string | the `app` value | The app's folder in the frk store, `~/.config/frk/apps/<secrets>/` (and, for older setups, `~/.config/flutter-release/<secrets>/`). |
+| `play` | mapping | — | Google Play publishing: `team` (required) names the frk store folder `teams/<team>/google/` that holds the service-account key; `service_account` picks the key's file name when that folder holds several. See [publishing.md](publishing.md#google-play). |
 | `upload_cert_sha256` | string | — | SHA-256 fingerprint of the upload certificate. It is public, not a secret. `frk doctor` prints it. Once it is pinned, a wrong keystore is caught before the build. |
 
 ## `dev:`
