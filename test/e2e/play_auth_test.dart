@@ -1119,6 +1119,29 @@ tasks:
       expect('${r.stderr}', contains('status must be done or not_applicable'));
     });
 
+    test('the release input needs the recorded bundle present and unchanged', () {
+      final bytes = utf8.encode('bundle bytes');
+      s.write(
+          'dist/v1.0.0/release-manifest.json',
+          jsonEncode({
+            'schemaVersion': 1,
+            'artifacts': [
+              {'file': 'demo.aab', 'sha256': '${sha256.convert(bytes)}'}
+            ],
+          }));
+      var doc = check();
+      expect('${item(doc, 'release')['message']}', contains('in the release record but missing'));
+      expect(item(doc, 'release')['status'], 'blocking');
+
+      File(p.join(s.repo, 'dist/v1.0.0/demo.aab')).writeAsBytesSync([...bytes, 1]);
+      doc = check();
+      expect('${item(doc, 'release')['message']}', contains('does not match its release record'));
+
+      File(p.join(s.repo, 'dist/v1.0.0/demo.aab')).writeAsBytesSync(bytes);
+      doc = check();
+      expect(item(doc, 'release')['status'], 'ok', reason: '${item(doc, 'release')}');
+    });
+
     test('blocking inputs: no credentials, an invalid store/', () {
       s.write('release.yaml', 'app: demo\ntargets: [android]\nandroid:\n  application_id: $_package\n');
       s.write('store/store.yaml', 'schema_version: 1\n');

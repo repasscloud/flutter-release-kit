@@ -14,6 +14,7 @@ import '../publish/play_capabilities.dart';
 import '../publish/play_listing.dart';
 import '../secrets.dart';
 import '../shell.dart';
+import '../targets.dart';
 import '../version.dart';
 import 'verify.dart';
 
@@ -872,13 +873,20 @@ int publishGoogleCheck({String? credentials, required bool json}) {
     try {
       final manifest = Manifest.read(dist);
       final aab = manifest?.artifacts.where((a) => '${a['file']}'.endsWith('.aab')).firstOrNull;
+      final bundle = aab == null ? null : File(p.join(dist, '${aab['file']}'));
       items.add(manifest == null
           ? PlayCheckItem('input', 'release', 'blocking',
               'v$last is tagged but dist/v$last/ has no release record; restore it, or release a new version')
           : aab == null
               ? PlayCheckItem('input', 'release', 'blocking',
                   'dist/v$last/ holds no app bundle; add aab to android.release_artifacts and release again')
-              : PlayCheckItem('input', 'release', 'ok', 'dist/v$last/${aab['file']} (check it with frk verify)'));
+              : !bundle!.existsSync()
+                  ? PlayCheckItem('input', 'release', 'blocking',
+                      'dist/v$last/${aab['file']} is in the release record but missing; restore it, or release again')
+                  : sha256Of(bundle.path) != aab['sha256']
+                      ? PlayCheckItem('input', 'release', 'blocking',
+                          'dist/v$last/${aab['file']} does not match its release record (SHA-256); run frk verify')
+                      : PlayCheckItem('input', 'release', 'ok', 'dist/v$last/${aab['file']} (SHA-256 matches)'));
     } on FrkException catch (e) {
       items.add(PlayCheckItem('input', 'release', 'blocking', e.message));
     }
