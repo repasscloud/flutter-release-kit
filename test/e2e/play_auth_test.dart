@@ -306,6 +306,20 @@ void _tests() {
       });
     });
 
+    test('an unknown app is an error, not a list of missing tracks', () async {
+      for (final t in ['internal', 'alpha', 'beta', 'production']) {
+        routes[releasesPath(t)] = (
+          404,
+          {
+            'error': {'code': 404, 'status': 'NOT_FOUND', 'message': 'Package not found: $_package.'}
+          }
+        );
+      }
+      final r = await run(['publish', 'google', 'tracks', '--json']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('first upload of a new app must be made in Play Console'), reason: output(r));
+    });
+
     test('a permission error is explained', () async {
       routes[releasesPath('internal')] = (
         403,

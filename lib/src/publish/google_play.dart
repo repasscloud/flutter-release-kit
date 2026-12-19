@@ -297,14 +297,25 @@ class PlayReleaseSummary {
 }
 
 /// The releases on [tracks], read without an edit, so an edit open elsewhere
-/// (an upload in progress) is not invalidated. A track Google does not know
-/// maps to null.
-Future<Map<String, List<PlayReleaseSummary>?>> readTrackReleases(PlayApi api, List<String> tracks) async => {
-      for (final t in tracks)
-        t: await api.listReleases(t).then<List<PlayReleaseSummary>?>(
-            (rs) => [for (final r in rs) PlayReleaseSummary.fromJson(r)],
-            onError: (Object e) => e is ApiException && e.statusCode == 404 ? null : throw e),
-    };
+/// (an upload in progress) is not invalidated. Standard tracks are read
+/// first: every app has them, so a 404 there means the app itself is unknown
+/// and is reported as such. A custom track Google does not know maps to null.
+Future<Map<String, List<PlayReleaseSummary>?>> readTrackReleases(PlayApi api, List<String> tracks) async {
+  final ordered = [
+    ...tracks.where(standardTracks.contains),
+    ...tracks.where((t) => !standardTracks.contains(t)),
+  ];
+  final read = <String, List<PlayReleaseSummary>?>{};
+  for (final t in ordered) {
+    try {
+      read[t] = [for (final r in await api.listReleases(t)) PlayReleaseSummary.fromJson(r)];
+    } on ApiException catch (e) {
+      if (e.statusCode != 404 || standardTracks.contains(t)) rethrow;
+      read[t] = null;
+    }
+  }
+  return {for (final t in tracks) t: read[t]};
+}
 
 /// What to do about a failed Play API call.
 String playHint(ApiException e, String packageName, String clientEmail) {
