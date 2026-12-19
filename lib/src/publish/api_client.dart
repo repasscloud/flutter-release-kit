@@ -33,7 +33,14 @@ class ApiResponse {
   /// The body as a JSON object (an empty map for an empty body).
   Map<String, Object?> get json {
     if (bodyBytes.isEmpty) return const {};
-    final doc = jsonDecode(body);
+    final Object? doc;
+    try {
+      doc = jsonDecode(body);
+    } on FormatException {
+      // The exception quotes the body, which may hold a token: say nothing of it.
+      throw ApiException('the server sent a response that is not valid JSON (HTTP $statusCode, '
+          '${bodyBytes.length} bytes).');
+    }
     if (doc is! Map<String, Object?>) throw ApiException('expected a JSON object, got: ${_snippet(body)}');
     return doc;
   }
@@ -93,10 +100,8 @@ class ApiClient {
     for (var attempt = 1;; attempt++) {
       final request = http.Request(method, url)..headers.addAll(allHeaders);
       if (bytes != null) request.bodyBytes = bytes;
-      bool reached = false;
       try {
         final streamed = await _client.send(request).timeout(timeout ?? this.timeout);
-        reached = true;
         final responseBytes = await streamed.stream.toBytes().timeout(timeout ?? this.timeout);
         final response = ApiResponse(streamed.statusCode, streamed.headers, responseBytes);
         if (response.statusCode >= 200 && response.statusCode < 300) return response;
@@ -112,14 +117,16 @@ class ApiClient {
         if (e is! SocketException && e is! TimeoutException && e is! http.ClientException && e is! HandshakeException) {
           rethrow;
         }
-        // A timeout after the request was sent may have reached the server.
-        final safe = (!reached && e is! TimeoutException) || idempotent;
-        if (safe && attempt < maxAttempts) {
+        // No response does not prove the request never arrived: a server can
+        // apply an upload or commit and then drop the connection. Only
+        // requests that are safe to repeat are retried.
+        if (idempotent && attempt < maxAttempts) {
           await _sleep(_delay(attempt, null));
           continue;
         }
         throw ApiException('$what failed: ${redact(_networkMessage(e))} '
-            '(after $attempt attempt${attempt == 1 ? '' : 's'}). Check the network connection and try again.');
+            '(after $attempt attempt${attempt == 1 ? '' : 's'}). '
+            '${idempotent ? 'Check the network connection and try again.' : 'It may or may not have reached the server, so frk did not repeat it; check the store before trying again.'}');
       }
     }
   }

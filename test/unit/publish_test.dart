@@ -85,17 +85,37 @@ void main() {
       expect(calls, 2);
     });
 
-    test('retries a network failure that never reached the server, then gives up with a clear message', () async {
+    test('retries a network failure of a repeatable request, then gives up with a clear message', () async {
       var calls = 0;
       final c = client((req) async {
         calls++;
         throw const SocketException('Connection refused');
       }, maxAttempts: 3);
       await expectLater(
-          c.send('POST', Uri.parse('https://example.invalid/x'), what: 'uploading', idempotent: false),
-          throwsA(isA<ApiException>().having(
-              (e) => e.message, 'message', contains('uploading failed: Connection refused (after 3 attempts)'))));
+          c.send('GET', Uri.parse('https://example.invalid/x'), what: 'reading'),
+          throwsA(isA<ApiException>()
+              .having((e) => e.message, 'message', contains('reading failed: Connection refused (after 3 attempts)'))));
       expect(calls, 3);
+    });
+
+    test('never repeats a non-idempotent request after a network failure: it may have been applied', () async {
+      var calls = 0;
+      final c = client((req) async {
+        calls++;
+        throw http.ClientException('Connection closed before full header was received');
+      }, maxAttempts: 3);
+      await expectLater(
+          c.send('POST', Uri.parse('https://example.invalid/commit'), what: 'committing', idempotent: false),
+          throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('may or may not have reached'))));
+      expect(calls, 1);
+    });
+
+    test('a malformed JSON body is reported without quoting it', () async {
+      final c = client((req) async => http.Response('{"access_token":"ya29.secret-token",}', 200));
+      final r = await c.send('POST', Uri.parse('https://example.invalid/token'), what: 'signing in');
+      expect(() => r.json, throwsA(isA<ApiException>().having((e) => e.message, 'message', isNot(contains('ya29')))));
+      expect(
+          () => r.json, throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('not valid JSON'))));
     });
 
     test('reports Google-style and Apple-style errors with their reason, redacted', () async {
