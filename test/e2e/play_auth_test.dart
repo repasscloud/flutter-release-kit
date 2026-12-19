@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -75,9 +76,12 @@ void _tests() {
     };
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
-      final body = await utf8.decodeStream(req);
+      final raw = await req.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      final body = req.uri.path.startsWith('/upload/')
+          ? 'bytes=${raw.length} sha256=${sha256.convert(raw)}'
+          : utf8.decode(raw, allowMalformed: true);
       final key = '${req.method} ${req.uri.path}';
-      requests.add('$key auth=${req.headers.value('authorization') ?? '-'} body=$body');
+      requests.add('$key auth=${req.headers.value('authorization') ?? '-'} query=${req.uri.query} body=$body');
       final route = routes[key] ??
           (
             404,
@@ -132,8 +136,8 @@ void _tests() {
     expectNoSecrets(r);
 
     final token = requests.first;
-    expect(
-        token, startsWith('POST /token auth=- body=grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer'));
+    expect(token,
+        startsWith('POST /token auth=- query= body=grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer'));
     final assertion = RegExp(r'assertion=([^&]+)').firstMatch(token)![1]!;
     final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(assertion.split('.')[1])))) as Map;
     expect(claims['iss'], 'frk-publisher@acme.iam.gserviceaccount.com');
@@ -330,6 +334,352 @@ void _tests() {
       final r = await run(['publish', 'google', 'tracks']);
       expect(r.exitCode, isNot(0));
       expect('${r.stderr}', contains('Users and permissions'), reason: output(r));
+    });
+  });
+
+  group('frk publish google upload', () {
+    const tag = 'v1.0.0';
+    const aabName = 'demo-1.0.0+7-android.aab';
+    late String aabSha;
+    late String edits;
+
+    /// A signed app bundle for $_package in dist/v1.0.0/, with SHA256SUMS and a
+    /// manifest, so it passes `frk verify`.
+    void makeRelease() {
+      final work = Directory(p.join(s.root, 'aab'))..createSync();
+      final manifest = File(p.join(work.path, 'base', 'manifest', 'AndroidManifest.xml'))
+        ..parent.createSync(recursive: true);
+      manifest.writeAsBytesSync([0x0a, 0x12, 7, ...'package'.codeUnits, 0x1a, _package.length, ..._package.codeUnits]);
+      File(p.join(work.path, 'base', 'dex', 'classes.dex'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('dex');
+      final aab = p.join(work.path, aabName);
+      var r = Process.runSync('zip', ['-qr', aab, 'base'], workingDirectory: work.path);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      final env = {'KS_PASSWORD': 'test-store-password'};
+      final ks = p.join(work.path, 'upload.p12');
+      r = Process.runSync(
+          'keytool',
+          [
+            '-genkeypair',
+            '-keystore',
+            ks,
+            '-storetype',
+            'PKCS12',
+            '-alias',
+            'upload',
+            '-keyalg',
+            'RSA',
+            '-keysize',
+            '2048',
+            '-validity',
+            '3650',
+            '-dname',
+            'CN=frk test upload',
+            '-storepass:env',
+            'KS_PASSWORD',
+            '-keypass:env',
+            'KS_PASSWORD'
+          ],
+          environment: env);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      r = Process.runSync('jarsigner', ['-keystore', ks, '-storepass:env', 'KS_PASSWORD', aab, 'upload'],
+          environment: env);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+
+      final dist = Directory(p.join(s.repo, 'dist', tag))..createSync(recursive: true);
+      final dest = File(aab).copySync(p.join(dist.path, aabName));
+      final bytes = dest.readAsBytesSync();
+      aabSha = sha256.convert(bytes).toString();
+      File(p.join(dist.path, 'SHA256SUMS')).writeAsStringSync('$aabSha  $aabName\n');
+      File(p.join(dist.path, 'release-manifest.json')).writeAsStringSync(jsonEncode({
+        'schemaVersion': 1,
+        'app': 'demo',
+        'version': '1.0.0',
+        'build': 7,
+        'tag': tag,
+        'artifacts': [
+          {'file': aabName, 'target': 'android', 'size': bytes.length, 'sha256': aabSha, 'applicationId': _package}
+        ],
+      }));
+    }
+
+    setUp(() {
+      makeRelease();
+      edits = '/androidpublisher/v3/applications/$_package/edits';
+      routes['GET $edits/edit-1/tracks'] = (
+        200,
+        {
+          'tracks': [
+            {
+              'track': 'production',
+              'releases': [
+                {
+                  'name': '0.9.0',
+                  'versionCodes': ['6'],
+                  'status': 'completed'
+                }
+              ]
+            },
+            {
+              'track': 'internal',
+              'releases': [
+                {
+                  'name': '0.9.0',
+                  'versionCodes': ['6'],
+                  'status': 'completed'
+                }
+              ]
+            },
+          ]
+        }
+      );
+      routes['POST /upload$edits/edit-1/bundles'] = (200, {'versionCode': 7, 'sha256': aabSha});
+      routes['PUT $edits/edit-1/tracks/internal'] = (200, {});
+      routes['PUT $edits/edit-1/tracks/production'] = (200, {});
+      routes['POST $edits/edit-1:commit'] = (200, {'id': 'edit-1'});
+    });
+
+    List<String> paths() => [for (final r in requests.skip(1)) r.split(' auth=').first];
+
+    Map<String, Object?> trackUpdate(String track) =>
+        jsonDecode(requests.singleWhere((r) => r.startsWith('PUT $edits/edit-1/tracks/$track')).split(' body=').last)
+            as Map<String, Object?>;
+
+    test('--dry-run verifies and shows the plan without opening an edit', () async {
+      final releases = '/androidpublisher/v3/applications/$_package/tracks';
+      for (final t in ['internal', 'alpha', 'beta', 'production']) {
+        routes['GET $releases/$t/releases'] = (200, {});
+      }
+      routes['GET $releases/internal/releases'] = (
+        200,
+        {
+          'releases': [
+            {
+              'releaseName': '0.9.0',
+              'activeArtifacts': [
+                {'versionCode': 6}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            }
+          ]
+        }
+      );
+      var r = await run(['publish', 'google', 'upload', tag, '--dry-run']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('v1.0.0 verified.'));
+      expect('${r.stdout}', contains('version code: 7'));
+      expect('${r.stdout}', contains('now on track: 0.9.0 (published, version code 6)'));
+      expect('${r.stdout}', contains('no edit was opened'));
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+      expectNoSecrets(r);
+
+      // A version code already on any track is caught in the dry run too.
+      routes['GET $releases/beta/releases'] = (
+        200,
+        {
+          'releases': [
+            {
+              'activeArtifacts': [
+                {'versionCode': 7}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            }
+          ]
+        }
+      );
+      r = await run(['publish', 'google', 'upload', tag, '--dry-run']);
+      expect('${r.stderr}', contains('version code 7 is already on Google Play'), reason: output(r));
+    });
+
+    test('uploads the verified bundle to internal, updates the track and commits', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(paths(), [
+        'POST $edits',
+        'GET $edits/edit-1/tracks',
+        'POST /upload$edits/edit-1/bundles',
+        'PUT $edits/edit-1/tracks/internal',
+        'POST $edits/edit-1:commit',
+      ]);
+      final upload = requests.singleWhere((r) => r.startsWith('POST /upload'));
+      expect(upload, contains('sha256=$aabSha'));
+      expect(trackUpdate('internal')['releases'], [
+        {
+          'name': '1.0.0',
+          'versionCodes': ['7'],
+          'status': 'completed'
+        }
+      ]);
+      expect('${r.stdout}', contains('is on the internal track as completed'));
+      expectNoSecrets(r);
+    });
+
+    test('a staged rollout keeps the completed release users already have, and adds release notes', () async {
+      final notes = File(p.join(s.root, 'notes.txt'))..writeAsStringSync('Faster start-up.\n');
+      final r = await run([
+        'publish',
+        'google',
+        'upload',
+        tag,
+        '--track',
+        'production',
+        '--rollout',
+        '10',
+        '--release-notes',
+        notes.path,
+        '--confirm-production',
+        _package,
+      ]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(trackUpdate('production')['releases'], [
+        {
+          'name': '1.0.0',
+          'versionCodes': ['7'],
+          'status': 'inProgress',
+          'userFraction': 0.1,
+          'releaseNotes': [
+            {'language': 'en-US', 'text': 'Faster start-up.'}
+          ]
+        },
+        {
+          'name': '0.9.0',
+          'versionCodes': ['6'],
+          'status': 'completed'
+        },
+      ]);
+    });
+
+    test('production needs --confirm-production with the application ID; --yes is not enough', () async {
+      var r = await run(['publish', 'google', 'upload', tag, '--track', 'production', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--confirm-production $_package'));
+      r = await run(['publish', 'google', 'upload', tag, '--track', 'production', '--confirm-production', 'com.other']);
+      expect(r.exitCode, isNot(0));
+      expect(requests.where((r) => r.contains('/edits')), isEmpty, reason: 'refused before opening an edit');
+    });
+
+    test('a form-factor production track needs production confirmation too', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'wear:production', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--confirm-production $_package'), reason: output(r));
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+    });
+
+    test('an empty standard track that Play does not list is still uploaded to', () async {
+      routes['PUT $edits/edit-1/tracks/beta'] = (200, {});
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'beta', '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(trackUpdate('beta')['releases'], [
+        {
+          'name': '1.0.0',
+          'versionCodes': ['7'],
+          'status': 'completed'
+        }
+      ]);
+    });
+
+    test('a track Play does not have is refused before uploading', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'qa-team', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains("no 'qa-team' track"), reason: output(r));
+      expect(requests.where((q) => q.startsWith('POST /upload') || q.contains(':commit')), isEmpty);
+      expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
+    test('a release that fails frk verify is never sent', () async {
+      File(p.join(s.repo, 'dist', tag, aabName)).writeAsStringSync('tampered');
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('did not pass frk verify'));
+      expect(requests, isEmpty);
+    });
+
+    test('a version code already on Play is refused before uploading', () async {
+      routes['GET $edits/edit-1/tracks'] = (
+        200,
+        {
+          'tracks': [
+            {
+              'track': 'beta',
+              'releases': [
+                {
+                  'name': '1.0.0',
+                  'versionCodes': ['7'],
+                  'status': 'completed'
+                }
+              ]
+            }
+          ]
+        }
+      );
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('version code 7 is already on Google Play'));
+      expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
+    test('a bundle Google received differently is not committed and the edit is discarded', () async {
+      routes['POST /upload$edits/edit-1/bundles'] = (200, {'versionCode': 7, 'sha256': '0' * 64});
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('Google Play received a bundle with SHA-256'));
+      expect(requests.where((r) => r.contains(':commit') || r.startsWith('PUT ')), isEmpty);
+      expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
+    test('commits without cancelling changes in review, unless --cancel-in-review', () async {
+      var r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(
+          requests.singleWhere((q) => q.contains(':commit')), contains('changesInReviewBehavior=ERROR_IF_IN_REVIEW'));
+
+      requests.clear();
+      routes['POST $edits/edit-1:commit'] = (
+        400,
+        {
+          'error': {'code': 400, 'status': 'FAILED_PRECONDITION', 'message': 'CHANGES_ALREADY_IN_REVIEW'}
+        }
+      );
+      r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--cancel-in-review'), reason: output(r));
+
+      requests.clear();
+      routes['POST $edits/edit-1:commit'] = (200, {'id': 'edit-1'});
+      r = await run(['publish', 'google', 'upload', tag, '--yes', '--cancel-in-review']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(requests.singleWhere((q) => q.contains(':commit')),
+          contains('changesInReviewBehavior=CANCEL_IN_REVIEW_AND_SUBMIT'));
+    });
+
+    test('a failed commit discards the edit and does not claim success', () async {
+      routes['POST $edits/edit-1:commit'] = (
+        400,
+        {
+          'error': {'code': 400, 'message': 'Changes cannot be sent for review automatically.'}
+        }
+      );
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('Changes cannot be sent for review automatically'));
+      expect('${r.stdout}', isNot(contains('is on the internal track')));
+      expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
+    test('bad options are refused before contacting Play', () async {
+      for (final args in [
+        ['--rollout', '100'],
+        ['--rollout', '5', '--draft'],
+        ['--track', 'bad track'],
+      ]) {
+        final r = await run(['publish', 'google', 'upload', tag, '--yes', ...args]);
+        expect(r.exitCode, isNot(0), reason: '$args');
+      }
+      final long = File(p.join(s.root, 'long.txt'))..writeAsStringSync('x' * 501);
+      final r = await run(['publish', 'google', 'upload', tag, '--yes', '--release-notes', long.path]);
+      expect('${r.stderr}', contains('500 characters'));
+      expect(requests, isEmpty);
     });
   });
 }

@@ -172,6 +172,9 @@ class PlayApi {
 
   Uri _url(String path) => base.resolve('androidpublisher/v3/applications/${Uri.encodeComponent(packageName)}/$path');
 
+  Uri _uploadUrl(String path) =>
+      base.resolve('upload/androidpublisher/v3/applications/${Uri.encodeComponent(packageName)}/$path');
+
   Future<Map<String, Object?>> _call(String method, String path,
       {required String what, Object? body, bool idempotent = true}) async {
     final token = await auth.token();
@@ -210,6 +213,48 @@ class PlayApi {
     return [for (final t in (doc['tracks'] as List?) ?? const []) (t as Map).cast<String, Object?>()];
   }
 
+  /// Uploads an Android App Bundle into [editId]. Returns its version code
+  /// and the SHA-256 Google computed.
+  Future<({int versionCode, String? sha256})> uploadBundle(String editId, List<int> bytes) async {
+    final token = await auth.token();
+    try {
+      final r = await auth.client.send(
+        'POST',
+        _uploadUrl('edits/${Uri.encodeComponent(editId)}/bundles').replace(queryParameters: {'uploadType': 'media'}),
+        what: 'uploading the app bundle',
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/octet-stream'},
+        body: bytes,
+        idempotent: false,
+        timeout: const Duration(minutes: 30),
+      );
+      final doc = r.json;
+      final code = doc['versionCode'];
+      if (code is! num) throw ApiException('Google Play returned no version code for the bundle.');
+      return (versionCode: code.toInt(), sha256: (doc['sha256'] as String?)?.toLowerCase());
+    } on ApiException catch (e) {
+      throw ApiException('${e.message}\n${playHint(e, packageName, auth.account.clientEmail)}',
+          statusCode: e.statusCode, reason: e.reason);
+    }
+  }
+
+  /// Replaces the releases of [track] in [editId].
+  Future<void> updateTrack(String editId, String track, List<Map<String, Object?>> releases) =>
+      _call('PUT', 'edits/${Uri.encodeComponent(editId)}/tracks/${Uri.encodeComponent(track)}',
+          what: 'updating the $track track', body: {'track': track, 'releases': releases});
+
+  /// Commits [editId]: the changes go live (or to review).
+  ///
+  /// Google's default cancels any changes already in review and resubmits
+  /// everything; frk asks for an error instead unless [cancelInReview].
+  Future<void> commitEdit(String editId, {bool changesNotSentForReview = false, bool cancelInReview = false}) {
+    final query = [
+      if (changesNotSentForReview) 'changesNotSentForReview=true',
+      'changesInReviewBehavior=${cancelInReview ? 'CANCEL_IN_REVIEW_AND_SUBMIT' : 'ERROR_IF_IN_REVIEW'}',
+    ].join('&');
+    return _call('POST', 'edits/${Uri.encodeComponent(editId)}:commit?$query',
+        what: 'committing the Play edit', idempotent: false);
+  }
+
   /// Deletes [editId] without committing it.
   Future<void> deleteEdit(String editId) =>
       _call('DELETE', 'edits/${Uri.encodeComponent(editId)}', what: 'discarding the Play edit');
@@ -224,10 +269,13 @@ class PlayRelease {
         versionCodes: [for (final v in (json['versionCodes'] as List?) ?? const []) '$v'],
         name: json['name'] as String?,
         userFraction: (json['userFraction'] as num?)?.toDouble(),
-      );
+      )..raw = json;
 
   /// `completed`, `inProgress` (staged rollout), `halted` or `draft`.
   final String status;
+
+  /// The release as the API expects it in a track update, unchanged.
+  Map<String, Object?> raw = const {};
   final List<String> versionCodes;
   final String? name;
 
@@ -323,6 +371,10 @@ String playHint(ApiException e, String packageName, String clientEmail) {
   if (e.statusCode == 403 && (message.contains('has not been used') || message.contains('is disabled'))) {
     return 'Enable the Google Play Android Developer API for the service account\'s Google Cloud project: '
         'https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com';
+  }
+  if (e.message.contains('CHANGES_ALREADY_IN_REVIEW') || e.reason == 'CHANGES_ALREADY_IN_REVIEW') {
+    return 'Other changes to this app are in review in Play Console. Wait for that review, or pass '
+        '--cancel-in-review to cancel it and send everything for review again.';
   }
   return switch (e.statusCode) {
     401 => 'The access token was refused. Check the key and this computer\'s clock.',
