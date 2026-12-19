@@ -62,6 +62,11 @@ All notable changes to this package are documented here. The format follows
   application ID typed, or `--confirm-production`; `--yes` alone is not
   enough. Changes already in review are never cancelled unless
   `--cancel-in-review` is given.
+- `frk publish google promote --from <track> --to <track>` moves a tested
+  release between tracks, fully, as a staged rollout or as a draft, keeping
+  its release notes. `frk publish google rollout` raises, halts, resumes or
+  completes a staged rollout. Both support `--dry-run`, and production needs
+  the application ID confirmed.
 - `frk publish google tracks` shows the releases on each Google Play track
   (name, version codes, and state such as in review or published), read-only
   and without opening an edit.

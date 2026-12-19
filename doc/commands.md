@@ -265,6 +265,42 @@ If other changes to the app are already in review, Google's default is to
 cancel that review and resubmit everything. frk asks Google to refuse
 instead, and says so; `--cancel-in-review` allows the cancellation.
 
+## frk publish google promote
+
+```
+frk publish google promote --from <track> --to <track> [--rollout <percent>] [--draft]
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Copies the newest completed release on `--from` (version codes, name and
+release notes) to `--to`, without uploading again: for example, internal to
+production once testing is done. A full release replaces the target track's
+releases. `--rollout` (staged) or `--draft` keeps its completed release. A
+version code already on the target is refused. `--dry-run` opens no edit and
+shows both tracks as they are now. Confirmation and `--cancel-in-review` work
+as for `upload`, so production needs the application ID.
+
+## frk publish google rollout
+
+```
+frk publish google rollout [track] (--percent <n> | --halt | --resume | --complete)
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Changes the staged rollout on a track (default `production`):
+
+- `--percent` raises it; a rollout can't be reduced, so halt it instead.
+- `--halt` stops it reaching new users. A rollout limited to certain
+  countries must be halted in Play Console, because Google allows the country
+  limit only while a rollout is in progress.
+- `--resume` restarts a halted rollout.
+- `--complete` releases it to everyone, replacing the previous completed
+  release. Any country limit is removed, and the plan says so.
+
+`--dry-run` opens no edit: it shows what is on the track now, and a real run
+shows the exact change before asking. Production needs the application ID.
+`--cancel-in-review` works as for `upload`.
+
 ## frk version
 
 ```
