@@ -103,6 +103,17 @@ nothing is removed remotely. To remove the optional contact website or phone
 from Google Play, set it to `""`. Text files end with one newline that is not part
 of the value. Screenshots and graphics are not handled yet (#22).
 
+### Before the first release
+
+```sh
+frk publish google check
+```
+
+lists what frk still needs, and the Play Console tasks (content rating, data
+safety, and so on) that Google's API can't do. See
+[play-capabilities.md](play-capabilities.md) for what the API covers and how
+to record the tasks you have done.
+
 ### On CI
 
 Write the key to a private temporary file outside the checkout and set

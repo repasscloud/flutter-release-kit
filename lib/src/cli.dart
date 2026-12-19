@@ -444,6 +444,7 @@ class PublishGoogleCommand extends FrkCommand {
     addSubcommand(PublishGooglePromoteCommand());
     addSubcommand(PublishGoogleRolloutCommand());
     addSubcommand(PublishGoogleListingCommand());
+    addSubcommand(PublishGoogleCheckCommand());
   }
   @override
   final name = 'google';
@@ -704,6 +705,24 @@ class PublishGoogleListingApplyCommand extends FrkCommand {
         credentials: args.option('credentials'),
         dryRun: args.flag('dry-run'),
         confirmProduction: args.option('confirm-production'));
+  }
+}
+
+class PublishGoogleCheckCommand extends FrkCommand {
+  PublishGoogleCheckCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to check for.')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'check';
+  @override
+  final description = 'What is still needed to release on Google Play, including Play Console tasks. Offline.';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleCheck(credentials: args.option('credentials'), json: Output.json);
   }
 }
 

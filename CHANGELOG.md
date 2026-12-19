@@ -75,6 +75,13 @@ All notable changes to this package are documented here. The format follows
   because a new edit cancels one this account has open elsewhere. `apply` sends only the changes, checks
   Google's length limits first, never removes a field or language left out
   locally, and is confirmed like a production change.
+- `frk publish google check` reports, offline, what is still needed to
+  release on Google Play: blocking local inputs, and the Play Console tasks the
+  official API can't do (content rating, data safety, ads, target audience and
+  more). It reads your own record of those tasks from
+  `store/google/answers.yaml`, and marks records made against an older
+  capability matrix as stale. frk never answers declarations. The versioned
+  matrix, linked to Google's API reference, is `doc/play-capabilities.md`.
 - `frk publish google tracks` shows the releases on each Google Play track
   (name, version codes, and state such as in review or published), read-only
   and without opening an edit.

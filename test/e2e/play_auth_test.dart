@@ -1073,4 +1073,58 @@ void _tests() {
       expect(wrote(), isFalse);
     });
   });
+
+  group('frk publish google check', () {
+    Map<String, Object?> check([List<String> extra = const []]) {
+      final r = s.frk(['publish', 'google', 'check', '--json', ...extra]);
+      return {'exit': r.exitCode, ...jsonDecode('${r.stdout}') as Map<String, Object?>, 'stderr': '${r.stderr}'};
+    }
+
+    Map<String, Object?> item(Map<String, Object?> doc, String id) =>
+        (doc['items'] as List).cast<Map<String, Object?>>().singleWhere((i) => i['id'] == id);
+
+    test('offline: lists inputs and every console-only task as outstanding, and contacts nothing', () {
+      final doc = check();
+      expect(doc['exit'], 1);
+      expect(item(doc, 'credentials')['status'], 'ok');
+      expect(item(doc, 'release')['status'], 'blocking');
+      expect(item(doc, 'listing')['status'], 'note');
+      expect(item(doc, 'content_rating')['status'], 'outstanding');
+      expect(doc['outstanding'], 13);
+      expect(requests, isEmpty, reason: 'check never contacts Google');
+    });
+
+    test('records count as done or not applicable; older matrix versions are stale; unknown answers rejected', () {
+      s.write('store/google/answers.yaml', '''
+schema_version: 1
+tasks:
+  content_rating: {status: done, matrix: 1}
+  news_app: {status: not_applicable, matrix: 1}
+  ads: {status: done, matrix: 0}
+  retired_task: {status: done, matrix: 1}
+''');
+      var doc = check();
+      expect(item(doc, 'content_rating')['status'], 'done');
+      expect(item(doc, 'news_app')['status'], 'not_applicable');
+      expect(item(doc, 'ads')['status'], 'stale');
+      expect(item(doc, 'privacy_policy')['status'], 'outstanding', reason: 'missing means outstanding, never assumed');
+      expect(doc['outstanding'], 11);
+      expect((doc['warnings'] as List).single, contains('retired_task'));
+
+      s.write('store/google/answers.yaml', 'schema_version: 1\ntasks:\n  ads: {status: yes, matrix: 1}\n');
+      final r = s.frk(['publish', 'google', 'check']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('status must be done or not_applicable'));
+    });
+
+    test('blocking inputs: no credentials, an invalid store/', () {
+      s.write('release.yaml', 'app: demo\ntargets: [android]\nandroid:\n  application_id: $_package\n');
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/en-US/listing.yaml', 'title: "${'x' * 40}"\n');
+      final doc = check();
+      expect(item(doc, 'credentials')['status'], 'blocking');
+      expect(item(doc, 'listing')['status'], 'blocking');
+      expect('${item(doc, 'listing')['message']}', contains('40 characters'));
+    });
+  });
 }

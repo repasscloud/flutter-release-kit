@@ -326,6 +326,28 @@ Store listing text kept in the repository under `store/`
   Google Play, never deleted. A new language needs a title. Listings are
   public, so `apply` is confirmed like a production change.
 
+## frk publish google check
+
+```
+frk publish google check [--credentials <key.json>] [--json]
+```
+
+Shows what is still needed to release on Google Play, offline: it reads only
+local files and contacts nothing.
+
+- **Inputs**: the service-account key, a release with an app bundle, and a
+  valid `store/` if there is one. A missing input is blocking.
+- **Play Console tasks** that the official API can't do or confirm: privacy
+  policy, app access, ads, content rating, target audience, data safety, and
+  so on. Each one is outstanding until you record it in
+  `store/google/answers.yaml` as `done` or `not_applicable`. A record made
+  against an older capability matrix is stale.
+
+frk never answers a declaration, and never reports a release as fully handled
+while tasks are outstanding. Exits 1 if anything is blocking or outstanding.
+The full list, with links to Google's reference, is in
+[play-capabilities.md](play-capabilities.md).
+
 ## frk version
 
 ```
