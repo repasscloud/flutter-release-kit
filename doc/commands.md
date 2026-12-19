@@ -209,6 +209,20 @@ fix: a revoked key or wrong clock, the API not enabled, missing Play Console
 access (Google Cloud IAM roles don't grant it), or an app Play doesn't know.
 Exits 1 when a check fails. Setup: [publishing.md](publishing.md#google-play).
 
+## frk publish google tracks
+
+```
+frk publish google tracks [--track <custom-track>]... [--credentials <key.json>] [--json]
+```
+
+Shows the releases on internal, alpha, beta and production, plus any custom
+track named with `--track`. For each release it gives the name, version codes
+and state: draft, not sent for review, in review, approved (not published),
+rejected, or published (including staged and halted rollouts). It opens no
+edit, so it can't disturb an upload in progress. For the same reason it
+can't show rollout percentages, which Google reports only inside an edit.
+Credentials work as for `auth validate`.
+
 ## frk version
 
 ```

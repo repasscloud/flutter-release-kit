@@ -54,6 +54,9 @@ All notable changes to this package are documented here. The format follows
   setting (the frk store's `teams/<team>/google/`). Errors explain revoked
   keys, clock problems, a disabled API, missing Play Console access and
   unknown apps. Setup guide: `doc/publishing.md`.
+- `frk publish google tracks` shows the releases on each Google Play track
+  (name, version codes, and state such as in review or published), read-only
+  and without opening an edit.
 - Android signing settings can name their passwords as secret references
   (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,

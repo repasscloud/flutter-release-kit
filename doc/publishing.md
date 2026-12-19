@@ -49,6 +49,15 @@ What is available now, and what is coming in 0.3.0, is tracked in milestone
 The very first upload of a brand-new app must be made in Play Console; the API
 only works for apps that already exist there.
 
+### Seeing what is live
+
+```sh
+frk publish google tracks
+```
+
+lists the releases on each track, with their version codes and review state,
+without changing anything (`--track <name>` adds a custom track).
+
 ### On CI
 
 Write the key to a private temporary file outside the checkout and set
