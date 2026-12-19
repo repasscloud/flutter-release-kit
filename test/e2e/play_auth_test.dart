@@ -1009,6 +1009,24 @@ void _tests() {
       expect(requests.where((q) => q.contains(':commit')), hasLength(1));
     });
 
+    test('an empty website or phone removes it; an empty email or language is refused', () async {
+      (routes['GET $edits/edit-1/details']!.$2 as Map)['contactWebsite'] = 'https://old.example.com';
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/details.yaml', 'contact_website: ""\ncontact_phone: ""\n');
+      final r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/details')).split(' body=').last;
+      expect(jsonDecode(sent), {'contactWebsite': ''}, reason: 'no phone on Play, so "" is no change');
+
+      for (final bad in ['contact_email: ""', 'default_language: ""']) {
+        requests.clear();
+        s.write('store/google/details.yaml', '$bad\n');
+        final r = await run(['publish', 'google', 'listing', 'diff']);
+        expect(r.exitCode, isNot(0), reason: bad);
+        expect(requests, isEmpty, reason: bad);
+      }
+    });
+
     test('values over Google limits are refused before any request', () async {
       s.write('store/store.yaml', 'schema_version: 1\n');
       s.write('store/google/en-US/listing.yaml', 'title: "${'x' * 31}"\n');

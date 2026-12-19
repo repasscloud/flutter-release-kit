@@ -90,9 +90,12 @@ List<String> validateMetadata(PlayMetadata m) => [
             '${entry.key} ${_local(limit.key)}: ${entry.value[limit.key]!.runes.length} characters, '
                 'Google Play allows ${limit.value}',
       if (m.details['contactEmail'] != null && !m.details['contactEmail']!.contains('@'))
-        'details contact_email is not an email address',
-      if (m.details['contactWebsite'] != null && !RegExp(r'^https?://').hasMatch(m.details['contactWebsite']!))
-        'details contact_website must start with https:// or http://',
+        'details contact_email is not an email address (Google Play requires one)',
+      if (m.details['defaultLanguage'] == '') 'details default_language cannot be empty',
+      // An empty website or phone clears it; both are optional on Play.
+      if ((m.details['contactWebsite'] ?? '').isNotEmpty &&
+          !RegExp(r'^https?://').hasMatch(m.details['contactWebsite']!))
+        'details contact_website must start with https:// or http:// (or be "" to remove it)',
     ];
 
 String _local(String apiField) => listingKeys[apiField] ?? detailKeys[apiField] ?? 'full_description';
@@ -216,7 +219,8 @@ List<MetadataChange> diffMetadata(PlayMetadata local, PlayMetadata remote) {
   for (final field in detailKeys.keys) {
     final l = local.details[field];
     final r = remote.details[field];
-    if (l != null && l != r) changes.add(MetadataChange('details', field, l, r));
+    // "" clears an optional field, so it matches one Play does not have.
+    if (l != null && l != (r ?? (l.isEmpty ? '' : null))) changes.add(MetadataChange('details', field, l, r));
   }
   final locales = {...local.listings.keys, ...remote.listings.keys}.toList()..sort();
   for (final locale in locales) {

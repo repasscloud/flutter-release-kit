@@ -99,7 +99,8 @@ frk publish google listing apply    # confirm with the application ID
 
 A field or language missing from `store/` is not managed by frk, so its
 Google Play value is kept. To stop managing something, delete it locally;
-nothing is removed remotely. Text files end with one newline that is not part
+nothing is removed remotely. To remove the optional contact website or phone
+from Google Play, set it to `""`. Text files end with one newline that is not part
 of the value. Screenshots and graphics are not handled yet (#22).
 
 ### On CI
