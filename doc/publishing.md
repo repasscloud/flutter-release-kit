@@ -79,6 +79,29 @@ frk publish google rollout --complete       # everyone
 Production always needs a second confirmation: typing the application ID, or
 `--confirm-production <application-id>` on CI.
 
+### Store listing
+
+The listing text lives in the repository, so changes can be reviewed like
+code:
+
+```
+store/store.yaml                           schema_version: 1
+store/google/details.yaml                  default_language, contact_email, contact_phone, contact_website
+store/google/<language>/listing.yaml       title (30), short_description (80), video
+store/google/<language>/full_description.txt   up to 4000 characters
+```
+
+```sh
+frk publish google listing pull     # start from what is live (local files only)
+frk publish google listing diff     # after editing store/
+frk publish google listing apply    # confirm with the application ID
+```
+
+A field or language missing from `store/` is not managed by frk, so its
+Google Play value is kept. To stop managing something, delete it locally;
+nothing is removed remotely. Text files end with one newline that is not part
+of the value. Screenshots and graphics are not handled yet (#22).
+
 ### On CI
 
 Write the key to a private temporary file outside the checkout and set

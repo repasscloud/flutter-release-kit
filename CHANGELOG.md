@@ -67,6 +67,14 @@ All notable changes to this package are documented here. The format follows
   its release notes. `frk publish google rollout` raises, halts, resumes or
   completes a staged rollout. Both support `--dry-run`, and production needs
   the application ID confirmed.
+- `frk publish google listing pull | diff | apply` keeps Google Play listing
+  text (titles, descriptions, video, contact details, default language) in
+  `store/`. `pull` writes only local files and keeps local edits unless
+  `--force`. `diff` changes nothing. Both read through a temporary edit
+  (Google has no other way to read listings), which they say plainly,
+  because a new edit cancels one this account has open elsewhere. `apply` sends only the changes, checks
+  Google's length limits first, never removes a field or language left out
+  locally, and is confirmed like a production change.
 - `frk publish google tracks` shows the releases on each Google Play track
   (name, version codes, and state such as in review or published), read-only
   and without opening an edit.

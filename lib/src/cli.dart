@@ -443,6 +443,7 @@ class PublishGoogleCommand extends FrkCommand {
     addSubcommand(PublishGoogleUploadCommand());
     addSubcommand(PublishGooglePromoteCommand());
     addSubcommand(PublishGoogleRolloutCommand());
+    addSubcommand(PublishGoogleListingCommand());
   }
   @override
   final name = 'google';
@@ -632,6 +633,77 @@ class PublishGoogleRolloutCommand extends FrkCommand {
         yes: args.flag('yes'),
         confirmProduction: args.option('confirm-production'),
         cancelInReview: args.flag('cancel-in-review'));
+  }
+}
+
+class PublishGoogleListingCommand extends FrkCommand {
+  PublishGoogleListingCommand() {
+    addSubcommand(PublishGoogleListingPullCommand());
+    addSubcommand(PublishGoogleListingDiffCommand());
+    addSubcommand(PublishGoogleListingApplyCommand());
+  }
+  @override
+  final name = 'listing';
+  @override
+  final description = 'Store listing text (titles, descriptions, contact details) kept in store/.';
+}
+
+class PublishGoogleListingPullCommand extends FrkCommand {
+  PublishGoogleListingPullCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Show what would be written.')
+      ..addFlag('force', negatable: false, help: 'Overwrite local files that differ from Google Play.');
+  }
+  @override
+  final name = 'pull';
+  @override
+  final description = "Copy Google Play's listing into store/ (changes only local files).";
+  @override
+  Future<int> run() {
+    noPositional();
+    return publishGoogleListingPull(
+        credentials: args.option('credentials'), dryRun: args.flag('dry-run'), force: args.flag('force'));
+  }
+}
+
+class PublishGoogleListingDiffCommand extends FrkCommand {
+  PublishGoogleListingDiffCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'diff';
+  @override
+  final description = 'Compare store/ with Google Play. Changes nothing.';
+  @override
+  Future<int> run() {
+    noPositional();
+    Output.json = args.flag('json');
+    return publishGoogleListingDiff(credentials: args.option('credentials'), json: Output.json);
+  }
+}
+
+class PublishGoogleListingApplyCommand extends FrkCommand {
+  PublishGoogleListingApplyCommand() {
+    argParser
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Show the changes; make none.')
+      ..addOption('confirm-production',
+          valueHelp: 'application-id', help: "Confirm without being asked (the app's ID); listings are public.");
+  }
+  @override
+  final name = 'apply';
+  @override
+  final description = "Send store/'s listing changes to Google Play (confirmed like a production change).";
+  @override
+  Future<int> run() {
+    noPositional();
+    return publishGoogleListingApply(
+        credentials: args.option('credentials'),
+        dryRun: args.flag('dry-run'),
+        confirmProduction: args.option('confirm-production'));
   }
 }
 
