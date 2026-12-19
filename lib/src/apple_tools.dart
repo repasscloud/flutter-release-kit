@@ -53,13 +53,10 @@ List<String>? parseIosRuntimes(String json) {
 bool _isIos(Map<String, Object?> runtime) =>
     runtime['platform'] == 'iOS' || '${runtime['identifier']}'.startsWith('com.apple.CoreSimulator.SimRuntime.iOS-');
 
-/// A problem when no available iOS runtime matches the iOS SDK [sdkVersion]
-/// (or, when that is unknown, when there is no iOS runtime at all); null otherwise.
-String? iosPlatformProblem(String? sdkVersion, List<String> runtimes) {
+/// A problem when no available iOS runtime matches the iOS SDK [sdkVersion];
+/// null otherwise.
+String? iosPlatformProblem(String sdkVersion, List<String> runtimes) {
   const fix = 'Run: xcodebuild -downloadPlatform iOS';
-  if (sdkVersion == null || sdkVersion.trim().isEmpty) {
-    return runtimes.isEmpty ? 'no iOS platform is installed. $fix' : null;
-  }
   final want = majorMinor(sdkVersion);
   if (runtimes.any((v) => majorMinor(v) == want)) return null;
   return 'the iOS $want platform is not installed'
@@ -111,7 +108,16 @@ List<Check> xcodeChecks({required bool ios, Runner run = capture}) {
 
   if (ios) {
     final sdk = run('xcrun', ['--sdk', 'iphoneos', '--show-sdk-version']);
-    final sdkVersion = sdk.exitCode == 0 ? '${sdk.stdout}'.trim() : null;
+    final sdkVersion = '${sdk.stdout}'.trim();
+    if (sdk.exitCode != 0 || sdkVersion.isEmpty) {
+      // Simulator runtimes don't make up for a device SDK that can't be found.
+      out.add((
+        ok: false,
+        message: 'could not find the iOS SDK (xcrun --sdk iphoneos --show-sdk-version: '
+            '${_firstLine('${sdk.stderr}\n${sdk.stdout}')}). Reinstall Xcode, or check DEVELOPER_DIR',
+      ));
+      return out;
+    }
     final runtimes = run('xcrun', ['simctl', 'list', 'runtimes', '--json']);
     final versions = runtimes.exitCode == 0 ? parseIosRuntimes('${runtimes.stdout}') : null;
     if (versions == null) {
@@ -119,7 +125,7 @@ List<Check> xcodeChecks({required bool ios, Runner run = capture}) {
     } else {
       final problem = iosPlatformProblem(sdkVersion, versions);
       out.add(problem == null
-          ? (ok: true, message: 'iOS ${sdkVersion == null ? '' : '${majorMinor(sdkVersion)} '}platform installed')
+          ? (ok: true, message: 'iOS ${majorMinor(sdkVersion)} platform installed')
           : (ok: false, message: problem));
     }
   }

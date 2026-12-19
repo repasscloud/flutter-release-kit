@@ -11,7 +11,8 @@ All notable changes to this package are documented here. The format follows
 - `frk doctor` checks that the machine can build the app's targets:
   - on macOS, for iOS and macOS apps: Xcode (not only the Command Line Tools)
     is selected, its licence is accepted and its first launch is done;
-  - for iOS apps: the iOS platform that matches the SDK is installed;
+  - for iOS apps: the iOS SDK can be found and the iOS platform that matches
+    it is installed;
   - CocoaPods runs, when the app has an `ios/Podfile` or `macos/Podfile`;
   - for Android apps: the Android SDK licence is accepted (a warning, as
     Flutter may be set to use another SDK).

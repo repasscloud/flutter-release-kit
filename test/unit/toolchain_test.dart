@@ -95,11 +95,6 @@ void main() {
               contains('xcodebuild -downloadPlatform iOS')));
       expect(iosPlatformProblem('27.2', []), contains('xcodebuild -downloadPlatform iOS'));
     });
-
-    test('with an unknown SDK version, any runtime will do', () {
-      expect(iosPlatformProblem(null, ['26.0']), isNull);
-      expect(iosPlatformProblem(null, []), contains('no iOS platform'));
-    });
   });
 
   group('xcodeChecks', () {
@@ -153,6 +148,23 @@ void main() {
     test('iOS platform missing', () {
       final checks = xcodeChecks(run: fakeXcode([], runtimes: ok(runtimesJson([]))), ios: true);
       expect(problems(checks).single, contains('xcodebuild -downloadPlatform iOS'));
+    });
+
+    // Regression (Codex review on #61): a failed iOS SDK probe was treated as an
+    // unknown version, so any simulator runtime passed the check.
+    test('a failed iOS SDK probe is a problem, even with runtimes installed', () {
+      final calls = <String>[];
+      final checks = xcodeChecks(
+          run: fakeXcode(calls, sdk: failed('xcrun: error: SDK "iphoneos" cannot be located', code: 64)), ios: true);
+      expect(problems(checks).single,
+          allOf(contains('could not find the iOS SDK'), contains('SDK "iphoneos" cannot be located')));
+      expect(checks.map((c) => c.message).join('\n'), isNot(contains('platform installed')));
+      expect(calls, isNot(contains('xcrun simctl list runtimes --json')));
+    });
+
+    test('an empty iOS SDK version is a problem', () {
+      final checks = xcodeChecks(run: fakeXcode([], sdk: ok('\n')), ios: true);
+      expect(problems(checks).single, allOf(contains('could not find the iOS SDK'), contains('no output')));
     });
 
     test('macOS-only apps skip the iOS platform', () {
