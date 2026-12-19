@@ -14,7 +14,9 @@ import 'package:test/test.dart';
 void main() {
   group('redact', () {
     test('removes bearer tokens, JWTs, Google tokens, private keys and secret fields', () {
-      const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2lnbmF0dXJlLXZhbHVl';
+      // Built here rather than written out, so secret scanners don't flag a fake.
+      String part(String s) => base64Url.encode(utf8.encode(s)).replaceAll('=', '');
+      final jwt = '${part('{"alg":"RS256"}')}.${part('{"iss":"x"}')}.${part('signature-value')}';
       final text = [
         'Authorization: Bearer abc.def-123',
         'token $jwt here',
@@ -115,6 +117,15 @@ void main() {
       expect(calls, 1);
     });
 
+    test('an error reason that is not a plain code is dropped, and the message is redacted', () async {
+      final c = client((req) async => http.Response('{"error":"Bearer abc123","error_description":"x"}', 401));
+      await expectLater(
+          c.send('POST', Uri.parse('https://example.invalid/token'), what: 'signing in'),
+          throwsA(isA<ApiException>()
+              .having((e) => e.message, 'message', isNot(contains('abc123')))
+              .having((e) => e.reason, 'reason', isNull)));
+    });
+
     test('a truncated or non-JSON error body is never quoted', () async {
       for (final body in ['{"refresh_token":"opaque-secret', '<html>token=opaque-secret</html>']) {
         final c =
@@ -173,7 +184,7 @@ void main() {
           throwsA(isA<FrkException>().having((e) => e.message, 'message', isNot(contains('U0VDUkVU')))));
     });
 
-    final hasOpenssl = Process.runSync('which', ['openssl']).exitCode == 0;
+    final hasOpenssl = _hasTool('openssl', ['version']);
     group('verified by openssl', skip: hasOpenssl ? null : 'openssl not installed', () {
       late Directory dir;
       setUp(() {
@@ -233,4 +244,14 @@ Uint8List _ecDer(List<int> raw) {
 
   final body = [...integer(raw.sublist(0, 32)), ...integer(raw.sublist(32))];
   return Uint8List.fromList([0x30, body.length, ...body]);
+}
+
+/// Whether [tool] runs; false when it is missing (no `which`, so it works on
+/// Windows too).
+bool _hasTool(String tool, List<String> args) {
+  try {
+    return Process.runSync(tool, args).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
 }

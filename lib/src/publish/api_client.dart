@@ -183,8 +183,12 @@ ApiException _httpError(String what, ApiResponse response) {
       (response.bodyBytes.isEmpty
           ? null
           : '${type == null || type.isEmpty ? '' : '$type, '}${response.bodyBytes.length} bytes, not shown');
+  // A reason is a short code such as PERMISSION_DENIED or invalid_grant;
+  // anything else is dropped rather than trusted.
+  final code = reason != null && RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{0,63}$').hasMatch(reason) ? reason : null;
   return ApiException(
-      '$what failed: HTTP ${response.statusCode}${reason == null ? '' : ' $reason'}${text == null ? '' : ': ${redact(text)}'}',
+      redact(
+          '$what failed: HTTP ${response.statusCode}${code == null ? '' : ' $code'}${text == null ? '' : ': $text'}'),
       statusCode: response.statusCode,
-      reason: reason);
+      reason: code);
 }
