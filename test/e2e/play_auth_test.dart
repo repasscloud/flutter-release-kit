@@ -559,6 +559,21 @@ void _tests() {
       expect(requests.where((r) => r.contains('/edits')), isEmpty, reason: 'refused before opening an edit');
     });
 
+    test('a form-factor production track needs production confirmation too', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'wear:production', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('--confirm-production $_package'), reason: output(r));
+      expect(requests.where((q) => q.contains('/edits')), isEmpty);
+    });
+
+    test('a track Play does not have is refused before uploading', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--track', 'qa-team', '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains("no 'qa-team' track"), reason: output(r));
+      expect(requests.where((q) => q.startsWith('POST /upload') || q.contains(':commit')), isEmpty);
+      expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
     test('a release that fails frk verify is never sent', () async {
       File(p.join(s.repo, 'dist', tag, aabName)).writeAsStringSync('tampered');
       final r = await run(['publish', 'google', 'upload', tag, '--yes']);

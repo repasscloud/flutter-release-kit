@@ -246,7 +246,10 @@ release tag) to a Google Play track. In order:
    lists which existing releases are kept or replaced.
 4. Confirmation: `--yes`, or a y/N question. **The production track needs
    more**: type the application ID, or pass `--confirm-production
-   <application-id>` (on CI). `--yes` alone never changes production.
+   <application-id>` (on CI). `--yes` alone never changes production. This
+   includes form-factor production tracks such as `wear:production`. A track
+   that doesn't exist in Play Console is refused before anything is uploaded;
+   create custom tracks there.
 5. The bundle is uploaded. If the SHA-256 or version code Google reports differs
    from the release record, the edit is discarded.
 6. The track is updated and the edit committed. A completed release replaces

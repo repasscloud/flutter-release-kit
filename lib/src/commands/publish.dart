@@ -241,14 +241,15 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
             'version code $versionCode is already on Google Play; bump the build number and release again.');
       }
       final current = tracks[req.track];
+      if (current == null) throw _missingTrack(req.track);
       step('Dry run: would upload $tag to Google Play');
       info('  app:          $package');
       info('  bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
       info('  version code: $versionCode');
-      info('  track:        ${req.track}${current == null ? ' (new custom track)' : ''}');
+      info('  track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
       info('  release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
       if (notes != null) info('  notes:        ${req.language}, ${notes.runes.length} characters');
-      for (final r in current ?? const <PlayReleaseSummary>[]) {
+      for (final r in current) {
         info('  now on track: ${r.name ?? '(unnamed)'} (${r.state}, version code ${r.versionCodes.join(', ')})');
       }
       info('\nDry run: nothing was uploaded, no edit was opened and nothing in Play Console changed. '
@@ -256,7 +257,7 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
       return 0;
     }
     // Refuse before opening an edit when there is no way to confirm.
-    if (req.track == 'production') {
+    if (isProductionTrack(req.track)) {
       if (confirmProduction != null && confirmProduction != package) {
         throw FrkException('--confirm-production must be the application ID, $package.');
       }
@@ -278,17 +279,16 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
       throw FrkException(
           'version code $versionCode is already on Google Play; bump the build number and release again.');
     }
-    final current = tracks.where((t) => t.name == req.track).firstOrNull;
+    final current = tracks.where((t) => t.name == req.track).firstOrNull ?? (throw _missingTrack(req.track));
     final planned = plannedTrackReleases(current, release);
     final kept = planned.skip(1).map((r) => PlayRelease.fromJson(r)).toList();
-    final replaced =
-        (current?.releases ?? const <PlayRelease>[]).where((r) => !kept.any((k) => identical(k.raw, r.raw))).toList();
+    final replaced = current.releases.where((r) => !kept.any((k) => identical(k.raw, r.raw))).toList();
 
     step('Uploading $tag to Google Play');
     info('  app:          $package');
     info('  bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
     info('  version code: $versionCode');
-    info('  track:        ${req.track}${current == null ? ' (new custom track)' : ''}');
+    info('  track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
     info('  release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
     if (notes != null) info('  notes:        ${req.language}, ${notes.runes.length} characters');
     for (final k in kept) {
@@ -300,7 +300,7 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
     if (req.changesNotSentForReview) info('  review:       changes are not sent for review; send them in Play Console');
     if (req.cancelInReview) info('  review:       changes already in review are cancelled and resubmitted with these');
 
-    if (req.track == 'production') {
+    if (isProductionTrack(req.track)) {
       _confirmProduction(package, confirmProduction);
     } else if (!yes) {
       if (!stdin.hasTerminal) throw FrkException('run with --yes to upload without being asked (or --dry-run first).');
@@ -326,7 +326,7 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
         changesNotSentForReview: req.changesNotSentForReview, cancelInReview: req.cancelInReview);
     committed = true;
     info('✓ ${manifest.version} (version code $versionCode) is on the ${req.track} track as ${req.status}.');
-    if (req.track == 'production' && !req.draft) {
+    if (isProductionTrack(req.track) && !req.draft) {
       info('Google may review the release before users see it; Play Console shows its status.');
     }
     return 0;
@@ -362,3 +362,10 @@ void _confirmProduction(String package, String? confirmProduction) {
 /// A percentage for display: 10 → "10%", 12.5 → "12.5%".
 String _pct(double percent) =>
     '${percent == percent.roundToDouble() ? percent.toStringAsFixed(0) : percent.toStringAsFixed(1)}%';
+
+/// Whether [track] reaches real users: `production`, or a form-factor
+/// production track such as `wear:production` or `automotive:production`.
+bool isProductionTrack(String track) => track == 'production' || track.endsWith(':production');
+
+FrkException _missingTrack(String track) => FrkException("Google Play has no '$track' track for this app. "
+    'Create it in Play Console first (a custom track needs its testers set up there); nothing was uploaded.');
