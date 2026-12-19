@@ -183,6 +183,31 @@ void _tests() {
     expect('${doctor.stdout}', contains("key 'upload' opens"), reason: output(doctor));
   });
 
+  test("--cleanup keeps one app's folder while another app's settings use a file inside it", () {
+    legacyApp('a', p.join(s.root, 'android-keys', 'a', 'upload.p12'));
+    legacyApp('b', p.join(s.root, 'android-keys', 'b', 'upload.p12'));
+    // b's password lives in a's old folder.
+    final pw = p.join(legacyDir('a'), 'b-password.txt');
+    File(pw).writeAsStringSync('$password\n');
+    _chmod('600', pw);
+    final env = File(p.join(legacyDir('b'), 'android-signing.env'));
+    env.writeAsStringSync(env
+        .readAsStringSync()
+        .replaceFirst(RegExp(r'ANDROID_STORE_PASSWORD=.*'), 'ANDROID_STORE_PASSWORD_REF=file:$pw'));
+    // c is not migrated (its keystore is gone) but also uses a file in a's folder.
+    legacyApp('c', p.join(s.root, 'android-keys', 'c', 'upload.p12'));
+    File(p.join(s.root, 'android-keys', 'c', 'upload.p12')).deleteSync();
+    File(p.join(legacyDir('c'), 'android-signing.env'))
+        .writeAsStringSync('ANDROID_KEYSTORE=${p.join(legacyDir('a'), 'c.p12')}\n');
+
+    s.frk(['migrate', '--yes']);
+    final r = s.frk(['migrate', '--cleanup', '--yes']);
+    expect(r.exitCode, 1, reason: output(r));
+    expect('${r.stderr}', contains('kept ${legacyDir('a')}'));
+    expect(File(pw).existsSync(), isTrue);
+    expect(Directory(legacyDir('b')).existsSync(), isFalse, reason: 'b has nothing in use in its own folder');
+  });
+
   test('copies and the settings file are written atomically: no temporary file is left, and stray ones block nothing',
       () {
     legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));

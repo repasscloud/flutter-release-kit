@@ -222,24 +222,44 @@ int migrate({required bool dryRun, required bool yes, DateTime? now}) {
   return failed == 0 ? 0 : 1;
 }
 
-/// Files inside [item]'s old folder that signing still depends on: the
-/// original keystore and certificate, and `file:` secret references in the
-/// old or the migrated settings.
-List<String> cleanupBlockers(MigrationItem item) {
-  final deps = <String>{
-    if (item.keystore != null) item.keystore!,
-    if (item.certificate != null) item.certificate!,
-  };
-  for (final settings in [item.legacySettings, item.targetSettings]) {
-    if (!File(settings).existsSync()) continue;
+/// Every file any app's signing settings depend on, old or migrated: the
+/// keystores, the certificates next to the old ones, and `file:` secret
+/// references.
+Set<String> signingDependencies(List<MigrationItem> items) {
+  final deps = <String>{};
+  void scan(String settings) {
+    if (!File(settings).existsSync()) return;
     for (final line in File(settings).readAsLinesSync()) {
-      final m = RegExp(r'^\s*(?:export\s+)?ANDROID_\w+_REF\s*=\s*file:(.+)$').firstMatch(line.trimRight());
-      if (m != null) deps.add(p.normalize(expandHome(m[1]!)));
+      final m =
+          RegExp(r'^\s*(?:export\s+)?(ANDROID_KEYSTORE|ANDROID_\w+_REF)\s*=\s*(.+)$').firstMatch(line.trimRight());
+      if (m == null) continue;
+      final value = m[2]!;
+      if (m[1] == 'ANDROID_KEYSTORE') {
+        deps.add(p.normalize(expandHome(value)));
+      } else if (value.startsWith('file:')) {
+        deps.add(p.normalize(expandHome(value.substring(5))));
+      }
     }
   }
+
+  for (final item in items) {
+    if (item.certificate != null) deps.add(item.certificate!);
+    scan(item.legacySettings);
+  }
+  final apps = Directory(p.join(FrkStore.root, 'apps'));
+  if (apps.existsSync()) {
+    for (final dir in apps.listSync().whereType<Directory>()) {
+      scan(p.join(dir.path, 'android', 'signing.env'));
+    }
+  }
+  return deps;
+}
+
+/// The files in [dependencies] that are inside [item]'s old folder.
+List<String> cleanupBlockers(MigrationItem item, Set<String> dependencies) {
   final dir = p.normalize(item.legacyDir);
   return [
-    for (final d in deps)
+    for (final d in dependencies)
       if (p.isWithin(dir, d)) d
   ]..sort();
 }
@@ -248,10 +268,14 @@ List<String> cleanupBlockers(MigrationItem item) {
 /// Keystores are never deleted, and a folder holding a file signing still
 /// uses is kept.
 int migrateCleanup({required bool yes}) {
+  final all = planMigration();
+  // Every app's dependencies, so one app's folder is never removed while
+  // another app (migrated or not) still uses a file inside it.
+  final dependencies = signingDependencies(all);
   final items = <MigrationItem>[];
   var blocked = 0;
-  for (final item in planMigration().where((i) => i.done && File(p.join(i.legacyDir, migratedNote)).existsSync())) {
-    final blockers = cleanupBlockers(item);
+  for (final item in all.where((i) => i.done && File(p.join(i.legacyDir, migratedNote)).existsSync())) {
+    final blockers = cleanupBlockers(item, dependencies);
     if (blockers.isEmpty) {
       items.add(item);
       continue;
