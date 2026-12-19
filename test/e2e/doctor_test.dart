@@ -32,8 +32,10 @@ void _tests() {
     final r = Process.runSync('keytool', [
       '-genkeypair', '-keystore', keystore, '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '2048', //
       '-validity', '30', '-alias', 'upload', '-dname', 'CN=Frk Test, C=AU',
-      '-storepass', password, '-keypass', password,
-    ]);
+      '-storepass:env', 'FRK_TEST_KEYTOOL_PASS', '-keypass:env', 'FRK_TEST_KEYTOOL_PASS',
+    ], environment: {
+      'FRK_TEST_KEYTOOL_PASS': password
+    });
     expect(r.exitCode, 0, reason: '${r.stderr}');
     Process.runSync('chmod', ['600', keystore]);
     final settings = File(p.join(s.configHome, 'demo', 'android-signing.env'))..parent.createSync(recursive: true);

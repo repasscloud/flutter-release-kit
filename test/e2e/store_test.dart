@@ -172,8 +172,10 @@ esac
       final r = Process.runSync('keytool', [
         '-genkeypair', '-keystore', keystore, '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '2048', //
         '-validity', '400', '-alias', 'upload', '-dname', 'CN=Frk Store Test, C=AU',
-        '-storepass', password, '-keypass', password,
-      ]);
+        '-storepass:env', 'FRK_TEST_KEYTOOL_PASS', '-keypass:env', 'FRK_TEST_KEYTOOL_PASS',
+      ], environment: {
+        'FRK_TEST_KEYTOOL_PASS': password
+      });
       expect(r.exitCode, 0, reason: '${r.stderr}');
       _private(keystore);
     });
