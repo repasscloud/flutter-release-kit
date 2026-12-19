@@ -440,6 +440,7 @@ class PublishGoogleCommand extends FrkCommand {
   PublishGoogleCommand() {
     addSubcommand(PublishGoogleAuthCommand());
     addSubcommand(PublishGoogleTracksCommand());
+    addSubcommand(PublishGoogleUploadCommand());
   }
   @override
   final name = 'google';
@@ -496,6 +497,58 @@ class PublishGoogleTracksCommand extends FrkCommand {
     Output.json = args.flag('json');
     return publishGoogleTracks(
         credentials: args.option('credentials'), extraTracks: args.multiOption('track'), json: Output.json);
+  }
+}
+
+class PublishGoogleUploadCommand extends FrkCommand {
+  PublishGoogleUploadCommand() {
+    argParser
+      ..addOption('track',
+          defaultsTo: 'internal', valueHelp: 'name', help: 'internal, alpha, beta, production or a custom track.')
+      ..addOption('rollout',
+          valueHelp: 'percent', help: 'Staged rollout to this percentage of users (above 0, below 100).')
+      ..addFlag('draft', negatable: false, help: 'Upload as a draft release, to finish in Play Console.')
+      ..addOption('release-notes', valueHelp: 'file', help: "What's new: a text file of up to 500 characters.")
+      ..addOption('language', defaultsTo: 'en-US', valueHelp: 'code', help: 'Language of --release-notes.')
+      ..addFlag('changes-not-sent-for-review',
+          negatable: false, help: 'Commit without sending for review (when Play Console asks for it).')
+      ..addFlag('cancel-in-review',
+          negatable: false, help: 'If other changes are in review, cancel that review and resubmit them with these.')
+      ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
+      ..addFlag('dry-run', negatable: false, help: 'Check and show the plan; upload nothing.')
+      ..addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask before uploading (not enough for production).')
+      ..addOption('confirm-production',
+          valueHelp: 'application-id', help: 'Confirm a production change without being asked (the app\'s ID).');
+  }
+  @override
+  final name = 'upload';
+  @override
+  final description = "Upload the release's app bundle to a Google Play track.";
+  @override
+  String get invocation => 'frk publish google upload [vX.Y.Z] [options]';
+  @override
+  Future<int> run() async {
+    final rest = args.rest;
+    if (rest.length > 1) throw UsageException('only one version may be given.', usage);
+    final rollout = args.option('rollout');
+    final pct = rollout == null ? null : double.tryParse(rollout.replaceAll('%', ''));
+    if (rollout != null && pct == null) throw UsageException('--rollout must be a number, e.g. 10.', usage);
+    return publishGoogleUpload(
+      PlayUploadRequest(
+        track: args.option('track')!,
+        versionArg: rest.firstOrNull,
+        rolloutPercent: pct,
+        draft: args.flag('draft'),
+        releaseNotesFile: args.option('release-notes'),
+        language: args.option('language')!,
+        changesNotSentForReview: args.flag('changes-not-sent-for-review'),
+        cancelInReview: args.flag('cancel-in-review'),
+      ),
+      credentials: args.option('credentials'),
+      dryRun: args.flag('dry-run'),
+      yes: args.flag('yes'),
+      confirmProduction: args.option('confirm-production'),
+    );
   }
 }
 

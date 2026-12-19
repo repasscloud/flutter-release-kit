@@ -58,6 +58,18 @@ frk publish google tracks
 lists the releases on each track, with their version codes and review state,
 without changing anything (`--track <name>` adds a custom track).
 
+### Uploading a release
+
+```sh
+frk release v1.4.0                         # offline: build, sign, record
+frk publish google upload --dry-run        # read-only: verify and show the plan
+frk publish google upload                  # internal track
+frk publish google upload --track production --rollout 10
+```
+
+Production always needs a second confirmation: typing the application ID, or
+`--confirm-production <application-id>` on CI.
+
 ### On CI
 
 Write the key to a private temporary file outside the checkout and set

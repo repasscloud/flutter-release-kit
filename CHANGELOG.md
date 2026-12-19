@@ -54,6 +54,14 @@ All notable changes to this package are documented here. The format follows
   setting (the frk store's `teams/<team>/google/`). Errors explain revoked
   keys, clock problems, a disabled API, missing Play Console access and
   unknown apps. Setup guide: `doc/publishing.md`.
+- `frk publish google upload` sends a release's app bundle to a Google Play
+  track after `frk verify` passes. It supports `--dry-run` (a read-only plan that opens no edit),
+  staged rollouts (`--rollout`), drafts and release notes. The bundle's SHA-256
+  and version code are checked against what Google received before
+  committing, and any failure discards the edit. Production needs the
+  application ID typed, or `--confirm-production`; `--yes` alone is not
+  enough. Changes already in review are never cancelled unless
+  `--cancel-in-review` is given.
 - `frk publish google tracks` shows the releases on each Google Play track
   (name, version codes, and state such as in review or published), read-only
   and without opening an edit.

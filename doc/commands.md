@@ -223,6 +223,45 @@ edit, so it can't disturb an upload in progress. For the same reason it
 can't show rollout percentages, which Google reports only inside an edit.
 Credentials work as for `auth validate`.
 
+## frk publish google upload
+
+```
+frk publish google upload [vX.Y.Z] [--track internal] [--rollout <percent>] [--draft]
+    [--release-notes <file>] [--language en-US] [--changes-not-sent-for-review]
+    [--credentials <key.json>] [--dry-run] [--yes] [--confirm-production <application-id>]
+```
+
+Uploads the release's app bundle (`dist/vX.Y.Z/*.aab`, default: the newest
+release tag) to a Google Play track. In order:
+
+1. `frk verify` must pass (checksums, signature, application ID); a release
+   that fails is never sent.
+2. `--dry-run` shows the plan without opening an edit: the track, the
+   release, what is on the track now, and a refusal if the version code is
+   already on Play. A new edit would invalidate one open elsewhere, so
+   nothing else is read.
+3. A real run refuses straight away if it can't be confirmed (no terminal,
+   and no `--yes` or `--confirm-production`). Otherwise it opens an edit and
+   reads the tracks: a version code already on Play is refused, and the plan
+   lists which existing releases are kept or replaced.
+4. Confirmation: `--yes`, or a y/N question. **The production track needs
+   more**: type the application ID, or pass `--confirm-production
+   <application-id>` (on CI). `--yes` alone never changes production.
+5. The bundle is uploaded. If the SHA-256 or version code Google reports differs
+   from the release record, the edit is discarded.
+6. The track is updated and the edit committed. A completed release replaces
+   the track's releases. A staged rollout (`--rollout 10` for 10%) or a draft
+   (`--draft`) keeps the completed release users already have.
+
+If anything fails before the commit, the edit is discarded and nothing in Play
+Console changes. `--release-notes` takes a text file of up to 500 characters in
+`--language`. Use `--changes-not-sent-for-review` only when Play Console says
+changes can't be sent for review automatically.
+
+If other changes to the app are already in review, Google's default is to
+cancel that review and resubmit everything. frk asks Google to refuse
+instead, and says so; `--cancel-in-review` allows the cancellation.
+
 ## frk version
 
 ```
