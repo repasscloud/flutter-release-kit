@@ -55,6 +55,10 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
+- New dependencies: `http` and `pointycastle`, for the store APIs that
+  `frk publish` uses (HTTPS with bounded retries, and JWT signing in Dart).
+  Error messages from those APIs are redacted, so tokens and keys never reach
+  the output.
 - Setups made by frk 0.2 keep working: when the store has no settings for an
   app, frk reads `~/.config/flutter-release/<app>/android-signing.env` as
   before, with a one-line reminder to run `frk migrate`.
