@@ -220,13 +220,47 @@ int migrate({required bool dryRun, required bool yes, DateTime? now}) {
   return failed == 0 ? 0 : 1;
 }
 
+/// Files inside [item]'s old folder that signing still depends on: the
+/// original keystore and certificate, and `file:` secret references in the
+/// old or the migrated settings.
+List<String> cleanupBlockers(MigrationItem item) {
+  final deps = <String>{
+    if (item.keystore != null) item.keystore!,
+    if (item.certificate != null) item.certificate!,
+  };
+  for (final settings in [item.legacySettings, item.targetSettings]) {
+    if (!File(settings).existsSync()) continue;
+    for (final line in File(settings).readAsLinesSync()) {
+      final m = RegExp(r'^\s*(?:export\s+)?ANDROID_\w+_REF\s*=\s*file:(.+)$').firstMatch(line.trimRight());
+      if (m != null) deps.add(p.normalize(expandHome(m[1]!)));
+    }
+  }
+  final dir = p.normalize(item.legacyDir);
+  return [
+    for (final d in deps)
+      if (p.isWithin(dir, d)) d
+  ]..sort();
+}
+
 /// `frk migrate --cleanup`: removes old settings folders that were migrated.
-/// Keystores are never deleted.
+/// Keystores are never deleted, and a folder holding a file signing still
+/// uses is kept.
 int migrateCleanup({required bool yes}) {
-  final items = planMigration().where((i) => i.done && File(p.join(i.legacyDir, migratedNote)).existsSync()).toList();
+  final items = <MigrationItem>[];
+  var blocked = 0;
+  for (final item in planMigration().where((i) => i.done && File(p.join(i.legacyDir, migratedNote)).existsSync())) {
+    final blockers = cleanupBlockers(item);
+    if (blockers.isEmpty) {
+      items.add(item);
+      continue;
+    }
+    blocked++;
+    warn('kept ${item.legacyDir}: it holds files that are still used (${blockers.join(', ')}). '
+        'Move them out of the folder and update the settings, then run --cleanup again.');
+  }
   if (items.isEmpty) {
-    info('Nothing to clean up: no migrated frk 0.2 settings folders in ${FrkStore.legacyRoot}.');
-    return 0;
+    if (blocked == 0) info('Nothing to clean up: no migrated frk 0.2 settings folders in ${FrkStore.legacyRoot}.');
+    return blocked == 0 ? 0 : 1;
   }
   info('These old settings folders were migrated and are no longer read:');
   for (final item in items) {
@@ -254,5 +288,5 @@ int migrateCleanup({required bool yes}) {
     }
     info('Delete them yourself once your password-manager backup is confirmed.');
   }
-  return 0;
+  return blocked == 0 ? 0 : 1;
 }

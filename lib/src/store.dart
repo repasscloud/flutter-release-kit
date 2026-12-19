@@ -91,12 +91,20 @@ class FrkStore {
     }
   }
 
-  /// Creates [path] as an empty private (600) file, then writes [content].
+  /// Writes [content] to [path] as a private (600) file, atomically: it goes
+  /// to a private temporary file in the same folder, which is renamed into
+  /// place only once complete. An interrupted write never leaves a partial
+  /// [path] behind.
   static void writePrivateFile(String path, String content) {
     ensureDir(p.dirname(path));
-    final file = File(path);
-    if (!file.existsSync()) file.createSync();
-    makePrivate(path);
-    file.writeAsStringSync(content);
+    final tmp = File(p.join(p.dirname(path), '.${p.basename(path)}.tmp-$pid'));
+    try {
+      tmp.createSync();
+      makePrivate(tmp.path);
+      tmp.writeAsStringSync(content, flush: true);
+      tmp.renameSync(path);
+    } finally {
+      if (tmp.existsSync()) tmp.deleteSync();
+    }
   }
 }

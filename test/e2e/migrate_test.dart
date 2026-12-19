@@ -154,6 +154,47 @@ void _tests() {
     expect('${r.stdout}', contains('original keystores were left in place'));
   });
 
+  test('--cleanup keeps a folder that holds the keystore or a file: password still in use', () {
+    // Keystore inside the old settings folder.
+    legacyApp('inside', p.join(s.configHome, 'inside', 'upload.p12'));
+    // A password file inside the old folder, referenced by the settings.
+    legacyApp('withref', p.join(s.root, 'android-keys', 'withref', 'upload.p12'));
+    final pw = p.join(legacyDir('withref'), 'pw.txt');
+    File(pw).writeAsStringSync('$password\n');
+    _chmod('600', pw);
+    final env = File(p.join(legacyDir('withref'), 'android-signing.env'));
+    env.writeAsStringSync(env
+        .readAsStringSync()
+        .replaceFirst(RegExp(r'ANDROID_STORE_PASSWORD=.*'), 'ANDROID_STORE_PASSWORD_REF=file:$pw'));
+
+    expect(s.frk(['migrate', '--yes']).exitCode, 0);
+    final r = s.frk(['migrate', '--cleanup', '--yes']);
+    expect(r.exitCode, 1, reason: output(r));
+    expect('${r.stderr}', contains('kept ${legacyDir('inside')}'));
+    expect('${r.stderr}', contains('kept ${legacyDir('withref')}'));
+    expect(File(p.join(legacyDir('inside'), 'upload.p12')).existsSync(), isTrue);
+    expect(File(pw).existsSync(), isTrue);
+    // The migrated settings still open the key.
+    s.write('release.yaml', '${_androidYaml}  secrets: withref\n');
+    final doctor = s.frk(['doctor']);
+    expect('${doctor.stdout}', contains("key 'upload' opens"), reason: output(doctor));
+  });
+
+  test('the settings file is written atomically: no temporary file is left, and a stray one is not a migration', () {
+    legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));
+    // What an interrupted write would leave behind.
+    Directory(storeDir('demo')).createSync(recursive: true);
+    File(p.join(storeDir('demo'), '.signing.env.tmp-99999')).writeAsStringSync('ANDROID_KEYSTORE=');
+    expect('${s.frk(['migrate', '--dry-run']).stdout}', contains('demo: copy'));
+    expect(s.frk(['migrate', '--yes']).exitCode, 0);
+    final leftovers = Directory(storeDir('demo'))
+        .listSync()
+        .map((e) => p.basename(e.path))
+        .where((n) => n.startsWith('.signing.env.tmp-') && n != '.signing.env.tmp-99999');
+    expect(leftovers, isEmpty);
+    expect(File(p.join(storeDir('demo'), 'signing.env')).readAsStringSync(), contains('ANDROID_KEY_ALIAS=upload'));
+  });
+
   test('doctor points to frk migrate while the old location is used', () {
     legacyApp('demo', p.join(s.root, 'android-keys', 'demo', 'upload.p12'));
     final r = s.frk(['doctor']);

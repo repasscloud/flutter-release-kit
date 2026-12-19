@@ -109,8 +109,9 @@ check fails, frk keeps using the old settings.
 Nothing is moved or deleted. Each old folder gets a `MIGRATED.txt` saying
 where its settings went. A rerun skips apps already in the store, and finishes
 one that was interrupted. When you no longer need the old folders,
-`frk migrate --cleanup` deletes them. It never deletes a keystore: delete the
-originals yourself once your backup is confirmed.
+`frk migrate --cleanup` deletes them. It never deletes a keystore, and it keeps
+any folder that still holds a file the settings use (a keystore or a `file:`
+password): delete the originals yourself once your backup is confirmed.
 
 Upgrading frk never changes your files by itself, and no installer is
 needed: the old location keeps working until you run `frk migrate`.

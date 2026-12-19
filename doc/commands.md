@@ -156,7 +156,7 @@ before frk switches to it. Nothing is moved or deleted; each old folder gets a
 a terminal). `--dry-run` only shows the plan.
 
 `--cleanup` deletes old settings folders that were migrated. It never deletes
-a keystore. Details: [storage.md](storage.md#setups-made-by-frk-02).
+a keystore, and keeps a folder that still holds a file the settings use. Details: [storage.md](storage.md#setups-made-by-frk-02).
 
 ## frk version
 
