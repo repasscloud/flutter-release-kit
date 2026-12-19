@@ -41,7 +41,9 @@ class ApiResponse {
       throw ApiException('the server sent a response that is not valid JSON (HTTP $statusCode, '
           '${bodyBytes.length} bytes).');
     }
-    if (doc is! Map<String, Object?>) throw ApiException('expected a JSON object, got: ${_snippet(body)}');
+    if (doc is! Map<String, Object?>) {
+      throw ApiException('the server sent JSON that is not an object (HTTP $statusCode, ${doc.runtimeType}).');
+    }
     return doc;
   }
 }
@@ -148,11 +150,6 @@ String _networkMessage(Object e) => switch (e) {
       _ => '$e',
     };
 
-String _snippet(String body) {
-  final clean = redact(body).replaceAll(RegExp(r'\s+'), ' ').trim();
-  return clean.length <= 300 ? clean : '${clean.substring(0, 300)}…';
-}
-
 /// An [ApiException] for a non-2xx response, using the Google-style
 /// `{"error": {"message", "status"}}` or Apple-style `{"errors": [{"detail"}]}`
 /// body when there is one.
@@ -178,9 +175,14 @@ ApiException _httpError(String what, ApiResponse response) {
       }
     }
   } on FormatException {
-    // Not JSON; use a snippet below.
+    // Not JSON (or cut short). Its text is not shown: a truncated body can
+    // hold part of a credential that redaction cannot recognise.
   }
-  final text = detail ?? (response.body.trim().isEmpty ? null : _snippet(response.body));
+  final type = response.headers['content-type']?.split(';').first.trim();
+  final text = detail ??
+      (response.bodyBytes.isEmpty
+          ? null
+          : '${type == null || type.isEmpty ? '' : '$type, '}${response.bodyBytes.length} bytes, not shown');
   return ApiException(
       '$what failed: HTTP ${response.statusCode}${reason == null ? '' : ' $reason'}${text == null ? '' : ': ${redact(text)}'}',
       statusCode: response.statusCode,

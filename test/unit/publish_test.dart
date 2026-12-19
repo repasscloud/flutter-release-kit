@@ -33,6 +33,11 @@ void main() {
       expect(out, contains('Bearer <redacted>'));
     });
 
+    test('redacts secret fields and private keys that are cut short', () {
+      expect(redact('{"refresh_token":"opaque-secret'), isNot(contains('opaque-secret')));
+      expect(redact('x -----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN'), 'x <redacted private key>');
+    });
+
     test('leaves ordinary text alone', () {
       const text = 'HTTP 403 PERMISSION_DENIED: The caller does not have permission (com.example.app)';
       expect(redact(text), text);
@@ -108,6 +113,17 @@ void main() {
           c.send('POST', Uri.parse('https://example.invalid/commit'), what: 'committing', idempotent: false),
           throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('may or may not have reached'))));
       expect(calls, 1);
+    });
+
+    test('a truncated or non-JSON error body is never quoted', () async {
+      for (final body in ['{"refresh_token":"opaque-secret', '<html>token=opaque-secret</html>']) {
+        final c =
+            client((req) async => http.Response(body, 400, headers: {'content-type': 'text/html; charset=utf-8'}));
+        await expectLater(
+            c.send('POST', Uri.parse('https://example.invalid/token'), what: 'signing in'),
+            throwsA(isA<ApiException>().having((e) => e.message, 'message', isNot(contains('opaque-secret'))).having(
+                (e) => e.message, 'message', contains('HTTP 400: text/html, ${body.length} bytes, not shown'))));
+      }
     });
 
     test('a malformed JSON body is reported without quoting it', () async {

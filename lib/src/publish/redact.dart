@@ -8,9 +8,12 @@ String redact(String text) {
   // Escaped newlines, as inside a JSON string.
   out = out.replaceAll(RegExp(r'-----BEGIN ([A-Z ]*)PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----(\\n)?'),
       '<redacted private key>');
+  // A key cut short: everything after its header.
+  out = out.replaceAll(RegExp(r'-----BEGIN ([A-Z ]*)PRIVATE KEY-----[\s\S]*$'), '<redacted private key>');
   out = out.replaceAllMapped(
       RegExp(r'"(access_token|refresh_token|id_token|private_key|private_key_id|client_secret|assertion|password)"'
-          r'\s*:\s*"(?:[^"\\]|\\.)*"'),
+          // The closing quote is optional: a value cut short is still secret.
+          r'\s*:\s*"(?:[^"\\]|\\.)*(?:"|$)'),
       (m) => '"${m[1]}": "<redacted>"');
   out = out.replaceAllMapped(
       RegExp(r'\b(access_token|refresh_token|id_token|assertion|client_secret|password)=[^&\s]+'),
