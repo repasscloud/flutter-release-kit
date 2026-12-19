@@ -91,4 +91,3 @@ Future<int> publishGoogleTracks(
     if (client == null) http.close();
   }
 }
-
