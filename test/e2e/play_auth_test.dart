@@ -804,6 +804,27 @@ void _tests() {
       expect(requests.where((q) => q.contains('/edits')), isEmpty);
     });
 
+    test('promote refuses a release sharing any single version code with the target', () async {
+      final internal = ((tracks[0] as Map)['releases'] as List)[0] as Map;
+      internal['versionCodes'] = ['11', '9'];
+      final r = await run([
+        'publish',
+        'google',
+        'promote',
+        '--from',
+        'internal',
+        '--to',
+        'production',
+        '--rollout',
+        '10',
+        '--confirm-production',
+        _package
+      ]);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('version code 9 is already on the production track'), reason: output(r));
+      expect(committed(), isFalse);
+    });
+
     test('promote to a track Play does not have is refused without committing', () async {
       final r = await run(['publish', 'google', 'promote', '--from', 'internal', '--to', 'qa-team', '--yes']);
       expect(r.exitCode, isNot(0));

@@ -565,8 +565,12 @@ TrackChange planPromote(List<PlayTrack> tracks, String from, String to, {double?
     if (percent != null) 'userFraction': percent / 100,
     if (release.raw['releaseNotes'] != null) 'releaseNotes': release.raw['releaseNotes'],
   };
-  if (target.releases.any((r) => r.versionCodes.join(',') == release.versionCodes.join(','))) {
-    throw FrkException('version code ${release.versionCodes.join(', ')} is already on the $to track.');
+  // Any single code already on the target is refused: a staged release
+  // would otherwise share it with the completed release that is kept.
+  final onTarget = {for (final r in target.releases) ...r.versionCodes};
+  final overlap = release.versionCodes.where(onTarget.contains).toList();
+  if (overlap.isNotEmpty) {
+    throw FrkException('version code ${overlap.join(', ')} is already on the $to track.');
   }
   final planned = plannedTrackReleases(target, copy);
   final summary = [
