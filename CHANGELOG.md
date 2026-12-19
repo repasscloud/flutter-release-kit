@@ -31,6 +31,10 @@ All notable changes to this package are documented here. The format follows
   command line. Keychain items made with `security add-generic-password -a
   "$USER" -s <name>` work as they are. The Windows Credential Manager follows
   in #75.
+- `frk migrate` copies frk 0.2 settings and keystores into the store, checks
+  every copy (SHA-256, then the key opens with the same certificate) and only
+  then switches to it. Nothing is moved or deleted; `frk migrate --cleanup`
+  removes migrated old settings folders but never a keystore.
 - Android signing settings can name their passwords as secret references
   (`ANDROID_STORE_PASSWORD_REF`, `ANDROID_KEY_PASSWORD_REF`).
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,
@@ -41,7 +45,7 @@ All notable changes to this package are documented here. The format follows
 
 - Setups made by frk 0.2 keep working: when the store has no settings for an
   app, frk reads `~/.config/flutter-release/<app>/android-signing.env` as
-  before, and `frk doctor` says where new keys go.
+  before, with a one-line reminder to run `frk migrate`.
 - frk's release principle now covers publishing. `frk build` and `frk release`
   stay offline and never contact a store. Uploading to a store becomes a
   separate, explicit `frk publish <provider>` step, with `--dry-run` for every

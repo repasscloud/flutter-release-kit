@@ -140,6 +140,24 @@ A secret reference is `<backend>:<name>`:
 Keychain items made with `security add-generic-password -a "$USER" -s <name>`,
 for example by your own shell helpers, work as they are.
 
+## frk migrate
+
+```
+frk migrate [--dry-run] [--yes]
+frk migrate --cleanup [--yes]
+```
+
+Copies Android signing settings made by frk 0.2
+(`~/.config/flutter-release/<app>/android-signing.env`, moved by
+`FRK_CONFIG_HOME`) and their keystores into the frk store. Every copy is
+checked by SHA-256, and the copied key must open with the same certificate
+before frk switches to it. Nothing is moved or deleted; each old folder gets a
+`MIGRATED.txt`. It asks before copying unless you pass `--yes` (needed without
+a terminal). `--dry-run` only shows the plan.
+
+`--cleanup` deletes old settings folders that were migrated. It never deletes
+a keystore. Details: [storage.md](storage.md#setups-made-by-frk-02).
+
 ## frk version
 
 ```
