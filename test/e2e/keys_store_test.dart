@@ -71,6 +71,31 @@ void main() {
       expect(File(dest).statSync().mode & 0x1FF, 0x180);
     });
 
+    test('a malformed service-account key is refused on import and reported, not crashed on, by status and doctor', () {
+      final bad = File(p.join(s.root, 'downloads', 'bad.json'))..parent.createSync(recursive: true);
+      bad.writeAsStringSync(jsonEncode({'type': 'service_account', 'client_email': 42, 'private_key': 'k'}));
+      var r = s.frk(['keys', 'import', 'google', '--team', 't', bad.path, '--yes']);
+      expect(r.exitCode, 1, reason: output(r));
+      expect('${r.stderr}', contains('malformed client_email'));
+
+      // Already in the store (put there by hand): reported alongside the good key.
+      final dir = p.join(s.frkHome, 'teams', 't', 'google');
+      Directory(dir).createSync(recursive: true);
+      File(p.join(dir, 'bad.json')).writeAsStringSync(bad.readAsStringSync());
+      File(p.join(dir, 'good.json')).writeAsStringSync(File(serviceAccount('good.json')).readAsStringSync());
+      for (final f in Directory(s.frkHome).listSync(recursive: true)) {
+        Process.runSync('chmod', [f is Directory ? '700' : '600', f.path]);
+      }
+      Process.runSync('chmod', ['700', s.frkHome]);
+      r = s.frk(['keys', 'status']);
+      expect(r.exitCode, 1, reason: output(r));
+      expect('${r.stdout}', contains('frk@example.iam.gserviceaccount.com'));
+      expect('${r.stdout}', contains('malformed client_email'));
+      expect('${r.stderr}', isNot(contains('TypeError')));
+      r = s.frk(['doctor']);
+      expect('${r.stderr}${r.stdout}', isNot(contains('TypeError')));
+    });
+
     test('refuses wrong files, a .p8, bad team names and overwriting a different file', () {
       final notSa = serviceAccount('other.json', type: 'authorized_user');
       expect('${s.frk(['keys', 'import', 'google', '--team', 't', notSa, '--yes']).stderr}',

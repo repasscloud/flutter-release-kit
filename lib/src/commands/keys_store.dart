@@ -168,12 +168,22 @@ List<StoreItem> storeItems({bool android = true}) {
 StoreItem _serviceAccount(String path, String team) {
   try {
     final doc = jsonDecode(File(path).readAsStringSync());
-    if (doc is Map && doc['type'] == 'service_account') {
-      return StoreItem(kind: 'service-account', path: path, owner: doc['client_email'] as String?, usedBy: team);
+    if (doc is! Map || doc['type'] != 'service_account') {
+      return StoreItem(kind: 'service-account', path: path, usedBy: team, problem: 'not a Google service-account key');
     }
-    return StoreItem(kind: 'service-account', path: path, usedBy: team, problem: 'not a Google service-account key');
+    final email = doc['client_email'];
+    if (email is! String || email.isEmpty || doc['private_key'] is! String) {
+      return StoreItem(
+          kind: 'service-account',
+          path: path,
+          usedBy: team,
+          problem: 'missing or malformed client_email or private_key');
+    }
+    return StoreItem(kind: 'service-account', path: path, owner: email, usedBy: team);
   } on FormatException {
     return StoreItem(kind: 'service-account', path: path, usedBy: team, problem: 'not valid JSON');
+  } on FileSystemException catch (e) {
+    return StoreItem(kind: 'service-account', path: path, usedBy: team, problem: 'cannot be read (${e.message})');
   }
 }
 
