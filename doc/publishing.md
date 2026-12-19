@@ -1,0 +1,64 @@
+# Publishing to the stores
+
+`frk build` and `frk release` are offline: they make verified, signed files and
+never contact a store. Getting a release into a store is a separate step you
+ask for, with `frk publish <provider>`:
+
+- every command that would change something in a store supports `--dry-run`;
+- production changes need a second confirmation;
+- credentials come from the frk store ([storage.md](storage.md)) or, on CI,
+  environment variables, and never reach the output.
+
+What is available now, and what is coming in 0.3.0, is tracked in milestone
+[v0.3.0](https://github.com/repasscloud/flutter-release-kit/milestones).
+
+## Google Play
+
+### One-time setup
+
+1. **Service account.** In [Google Cloud](https://console.cloud.google.com/),
+   pick or create a project, then IAM & Admin → Service accounts → Create
+   service account. It needs no Google Cloud roles. Open it → Keys → Add key →
+   JSON, and download the key.
+2. **Enable the API.** In the same project, enable the
+   [Google Play Android Developer API](https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com).
+3. **Play Console access.** In [Play Console](https://play.google.com/console)
+   → Users and permissions → Invite new users, invite the service account's
+   email address, and give it access to your apps. Google Cloud IAM roles do not
+   grant this; only Play Console does. New permissions can take a while to
+   apply.
+4. **Keep the key in the frk store**, and tell the app which team it belongs
+   to:
+   ```sh
+   frk keys import google --team acme ~/Downloads/<key>.json
+   ```
+   ```yaml
+   # release.yaml
+   android:
+     application_id: com.example.app
+     play:
+       team: acme                 # ~/.config/frk/teams/acme/google/
+       # service_account: x.json  # only when that folder holds several keys
+   ```
+   Then delete the downloaded copy, after saving it in your password manager.
+5. **Check it:**
+   ```sh
+   frk publish google auth validate
+   ```
+
+The very first upload of a brand-new app must be made in Play Console; the API
+only works for apps that already exist there.
+
+### On CI
+
+Write the key to a private temporary file outside the checkout and set
+`FRK_PLAY_SERVICE_ACCOUNT` to its path, or pass `--credentials <path>`.
+
+### What `auth validate` checks
+
+It signs in with the service account (a JWT signed in memory, exchanged for a
+short-lived access token that is never printed) and reads the app's production
+releases. It opens no edit (a new edit would cancel one this account already
+has open), so nothing in Play Console changes. A pass shows the account can see the app; whether it
+may release depends on its Play Console permissions, which the API doesn't
+report.

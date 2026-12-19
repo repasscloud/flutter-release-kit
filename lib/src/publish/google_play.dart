@@ -1,0 +1,271 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../config.dart';
+import '../secrets.dart';
+import '../shell.dart';
+import '../store.dart';
+import 'api_client.dart';
+import 'jwt.dart';
+
+/// The OAuth scope for the Google Play Developer API.
+const androidPublisherScope = 'https://www.googleapis.com/auth/androidpublisher';
+
+/// The Android Publisher API. `FRK_PLAY_API_URL` replaces it in tests; only
+/// `https:` or a loopback `http:` address is accepted.
+Uri playApiBase() => _checkedBase(Platform.environment['FRK_PLAY_API_URL'], 'https://androidpublisher.googleapis.com/');
+
+Uri _checkedBase(String? override, String fallback) {
+  final url = Uri.parse(override == null || override.isEmpty ? fallback : override);
+  _requireSecure(url, 'FRK_PLAY_API_URL');
+  return url.path.endsWith('/') ? url : url.replace(path: '${url.path}/');
+}
+
+void _requireSecure(Uri url, String what) {
+  final loopback = url.host == 'localhost' || url.host == '127.0.0.1' || url.host == '::1';
+  if (url.scheme != 'https' && !(url.scheme == 'http' && loopback)) {
+    throw FrkException('$what must be an https: address (got ${url.scheme}://${url.host}).');
+  }
+}
+
+/// A Google service-account key: where it came from, and the parts frk uses.
+/// The private key stays in memory and is never printed.
+class ServiceAccount {
+  ServiceAccount._(this.path, this.source, this.clientEmail, this.tokenUri, this._key);
+
+  final String path;
+
+  /// How it was found: `--credentials`, `FRK_PLAY_SERVICE_ACCOUNT` or `frk store`.
+  final String source;
+  final String clientEmail;
+  final Uri tokenUri;
+  final SigningKey _key;
+
+  /// Reads and checks the key at [path].
+  static ServiceAccount load(String path, {required String source}) {
+    final file = File(path);
+    if (!file.existsSync()) throw FrkException('the service-account key $path does not exist ($source).');
+    if (!isPrivate(path)) {
+      throw FrkException(
+          '$path can be read by other users (mode ${octal(permissionBits(path)!)}). Run: chmod 600 $path');
+    }
+    final Object? doc;
+    try {
+      doc = jsonDecode(file.readAsStringSync());
+    } on FormatException {
+      throw FrkException('$path is not valid JSON.');
+    }
+    if (doc is! Map || doc['type'] != 'service_account') {
+      throw FrkException('$path is not a Google service-account key (expected "type": "service_account"). '
+          'Create one in Google Cloud: IAM & Admin → Service accounts → Keys → Add key → JSON.');
+    }
+    final email = doc['client_email'];
+    final pem = doc['private_key'];
+    if (email is! String || email.isEmpty || pem is! String) {
+      throw FrkException('$path is missing client_email or private_key.');
+    }
+    final tokenUri = Uri.parse((doc['token_uri'] as String?) ?? 'https://oauth2.googleapis.com/token');
+    _requireSecure(tokenUri, 'token_uri in $path');
+    return ServiceAccount._(path, source, email, tokenUri, SigningKey.fromPem(pem, name: path));
+  }
+
+  /// The signed JWT assertion for the token request (RFC 7523).
+  String assertion(DateTime now) {
+    final iat = now.toUtc().millisecondsSinceEpoch ~/ 1000;
+    return _key.jwt({
+      'typ': 'JWT'
+    }, {
+      'iss': clientEmail,
+      'scope': androidPublisherScope,
+      'aud': tokenUri.toString(),
+      'iat': iat,
+      'exp': iat + 3600,
+    });
+  }
+}
+
+/// Finds the service-account key: [explicitPath] (`--credentials`), then
+/// `FRK_PLAY_SERVICE_ACCOUNT`, then `teams/<team>/google/` in the frk store
+/// from `android.play` in release.yaml.
+ServiceAccount resolveServiceAccount({String? explicitPath, PlayConfig? play}) {
+  if (explicitPath != null) return ServiceAccount.load(expandHome(explicitPath), source: '--credentials');
+  final env = Platform.environment['FRK_PLAY_SERVICE_ACCOUNT'];
+  if (env != null && env.isNotEmpty) return ServiceAccount.load(expandHome(env), source: 'FRK_PLAY_SERVICE_ACCOUNT');
+  if (play == null) {
+    throw FrkException('no Google Play credentials. Add to release.yaml:\n'
+        '  android:\n    play:\n      team: <name>     # frk keys import google --team <name> <key.json>\n'
+        'or pass --credentials <key.json>, or set FRK_PLAY_SERVICE_ACCOUNT on CI.');
+  }
+  final dir = FrkStore.teamGoogleDir(play.team);
+  if (play.serviceAccount != null) {
+    return ServiceAccount.load(p.join(dir, play.serviceAccount!), source: 'frk store');
+  }
+  final keys = Directory(dir).existsSync()
+      ? (Directory(dir).listSync().whereType<File>().where((f) => f.path.endsWith('.json')).map((f) => f.path).toList()
+        ..sort())
+      : <String>[];
+  if (keys.isEmpty) {
+    throw FrkException('no service-account key in $dir. Import one with: '
+        'frk keys import google --team ${play.team} <key.json>');
+  }
+  if (keys.length > 1) {
+    throw FrkException('$dir holds several keys (${keys.map(p.basename).join(', ')}). '
+        'Pick one with android.play.service_account in release.yaml.');
+  }
+  return ServiceAccount.load(keys.single, source: 'frk store');
+}
+
+/// An access token for the Google Play Developer API, fetched with a
+/// service-account JWT and refreshed a minute before it expires. Kept in
+/// memory only.
+class PlayAuth {
+  PlayAuth(this.account, this.client, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final ServiceAccount account;
+  final ApiClient client;
+  final DateTime Function() _clock;
+  String? _token;
+  DateTime? _expires;
+
+  Future<String> token() async {
+    final now = _clock();
+    if (_token != null && _expires != null && now.isBefore(_expires!.subtract(const Duration(minutes: 1)))) {
+      return _token!;
+    }
+    final ApiResponse r;
+    try {
+      r = await client.send('POST', account.tokenUri,
+          what: 'signing in to Google as ${account.clientEmail}',
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: 'grant_type=${Uri.encodeQueryComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}'
+              '&assertion=${account.assertion(now)}');
+    } on ApiException catch (e) {
+      throw ApiException('${e.message}\n${_tokenHint(e)}', statusCode: e.statusCode, reason: e.reason);
+    }
+    final doc = r.json;
+    final token = doc['access_token'];
+    if (token is! String || token.isEmpty) throw ApiException('Google returned no access token.');
+    _token = token;
+    _expires = now.add(Duration(seconds: (doc['expires_in'] as num?)?.toInt() ?? 3600));
+    return token;
+  }
+
+  String _tokenHint(ApiException e) => switch (e.reason) {
+        'invalid_grant' => 'The key was revoked or deleted, or this computer\'s clock is wrong. '
+            'Check the key in Google Cloud (IAM & Admin → Service accounts) and the system time.',
+        'invalid_client' ||
+        'unauthorized_client' =>
+          'The service account is disabled or the key does not belong to it.',
+        _ => 'Check the network, the key file and the system time.',
+      };
+}
+
+/// A thin Android Publisher API client for one app.
+class PlayApi {
+  PlayApi(this.auth, this.packageName, {Uri? base}) : base = base ?? playApiBase();
+
+  final PlayAuth auth;
+  final String packageName;
+  final Uri base;
+
+  Uri _url(String path) => base.resolve('androidpublisher/v3/applications/${Uri.encodeComponent(packageName)}/$path');
+
+  Future<Map<String, Object?>> _call(String method, String path,
+      {required String what, Object? body, bool idempotent = true}) async {
+    final token = await auth.token();
+    try {
+      final r = await auth.client.send(method, _url(path),
+          what: what, headers: {'Authorization': 'Bearer $token'}, body: body, idempotent: idempotent);
+      return r.json;
+    } on ApiException catch (e) {
+      throw ApiException('${e.message}\n${playHint(e, packageName, auth.account.clientEmail)}',
+          statusCode: e.statusCode, reason: e.reason);
+    }
+  }
+
+  /// A track's current releases, read without an edit (so an edit open
+  /// elsewhere is not invalidated): name, lifecycle state and version codes.
+  Future<List<Map<String, Object?>>> listReleases(String track) async {
+    final doc = await _call('GET', 'tracks/${Uri.encodeComponent(track)}/releases',
+        what: 'reading the $track releases of $packageName');
+    return [for (final r in (doc['releases'] as List?) ?? const []) (r as Map).cast<String, Object?>()];
+  }
+
+  /// Opens an edit (a private draft; nothing changes until it is committed).
+  /// It invalidates any other edit open for this account.
+  Future<String> insertEdit() async {
+    final doc =
+        await _call('POST', 'edits', what: 'opening a Play edit for $packageName', body: const {}, idempotent: false);
+    final id = doc['id'];
+    if (id is! String) throw ApiException('Google Play returned no edit id.');
+    return id;
+  }
+
+  /// The tracks in [editId]: name and releases.
+  Future<List<Map<String, Object?>>> listTracks(String editId) async {
+    final doc =
+        await _call('GET', 'edits/${Uri.encodeComponent(editId)}/tracks', what: 'listing the tracks of $packageName');
+    return [for (final t in (doc['tracks'] as List?) ?? const []) (t as Map).cast<String, Object?>()];
+  }
+
+  /// Deletes [editId] without committing it.
+  Future<void> deleteEdit(String editId) =>
+      _call('DELETE', 'edits/${Uri.encodeComponent(editId)}', what: 'discarding the Play edit');
+}
+
+/// What to do about a failed Play API call.
+String playHint(ApiException e, String packageName, String clientEmail) {
+  final message = e.message.toLowerCase();
+  if (e.statusCode == 403 && (message.contains('has not been used') || message.contains('is disabled'))) {
+    return 'Enable the Google Play Android Developer API for the service account\'s Google Cloud project: '
+        'https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com';
+  }
+  return switch (e.statusCode) {
+    401 => 'The access token was refused. Check the key and this computer\'s clock.',
+    403 => 'In Play Console → Users and permissions, invite $clientEmail and give it access to $packageName. '
+        'Google Cloud IAM roles do not grant Play Console access. New permissions can take a while to apply.',
+    404 => 'Google Play has no app $packageName that this account can see. Check application_id, and that the '
+        'app exists in Play Console (the very first upload of a new app must be made in Play Console).',
+    _ => 'Try again later; if it keeps failing, check https://status.cloud.google.com.',
+  };
+}
+
+/// One check made by [validatePlayAccess].
+class PlayCheck {
+  PlayCheck(this.name, this.ok, this.message);
+  final String name;
+  final bool ok;
+  final String message;
+  Map<String, Object?> toJson() => {'check': name, 'ok': ok, 'message': message};
+}
+
+/// Checks that [account] can sign in and read [packageName], without changing
+/// anything: it opens an edit, lists its tracks and deletes it uncommitted.
+/// This shows the account can see the app; it does not prove it may release.
+Future<List<PlayCheck>> validatePlayAccess(ServiceAccount account, String packageName, ApiClient client,
+    {Uri? base}) async {
+  final checks = <PlayCheck>[
+    PlayCheck('credentials', true, '${account.clientEmail} (${account.source}: ${account.path})'),
+  ];
+  final auth = PlayAuth(account, client);
+  try {
+    await auth.token();
+    checks.add(PlayCheck('sign-in', true, 'signed in to Google as ${account.clientEmail}'));
+  } on ApiException catch (e) {
+    checks.add(PlayCheck('sign-in', false, e.message));
+    return checks;
+  }
+  // No edit: opening one would invalidate an edit this account already has
+  // open (https://developers.google.com/android-publisher/edits).
+  final api = PlayApi(auth, packageName, base: base);
+  try {
+    final releases = await api.listReleases('production');
+    checks.add(PlayCheck('app access', true,
+        'can read $packageName (production: ${releases.length} release${releases.length == 1 ? '' : 's'})'));
+  } on ApiException catch (e) {
+    checks.add(PlayCheck('app access', false, e.message));
+  }
+  return checks;
+}

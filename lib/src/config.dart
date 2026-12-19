@@ -37,6 +37,7 @@ class AndroidConfig {
     required this.releaseArtifacts,
     required this.secrets,
     this.uploadCertSha256,
+    this.play,
   });
   final String applicationId;
   final BuildOptions release;
@@ -44,12 +45,30 @@ class AndroidConfig {
   /// `aab` (Google Play) and/or `apk` (sideloading).
   final List<String> releaseArtifacts;
 
-  /// Folder name under ~/.config/flutter-release/ holding android-signing.env.
+  /// The app's folder name in the frk store (and the frk 0.2 settings folder).
   final String secrets;
 
   /// Optional pinned SHA-256 of the signing certificate (public, not secret).
   final String? uploadCertSha256;
+
+  /// Google Play publishing settings (`android.play`), or null.
+  final PlayConfig? play;
 }
+
+/// `android.play` in release.yaml: which credentials `frk publish google` uses.
+class PlayConfig {
+  const PlayConfig({required this.team, this.serviceAccount});
+
+  /// The folder `teams/<team>/google/` in the frk store.
+  final String team;
+
+  /// The service-account key's file name in that folder; optional when it
+  /// holds exactly one `.json`.
+  final String? serviceAccount;
+}
+
+/// Settings allowed in `android.play`.
+const playKeys = {'team', 'service_account'};
 
 class DevOptions extends BuildOptions {
   const DevOptions({super.flavor, super.entrypoint, super.args, this.guardComponent});
@@ -125,7 +144,7 @@ const topLevelKeys = {
 const targetKeys = {'flavor', 'entrypoint', 'build_args', 'pre'};
 
 /// Extra settings allowed in the `android:` section.
-const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256'};
+const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_cert_sha256', 'play'};
 
 /// Settings allowed in each `dev.<target>:` section (`guard_component`: Android only).
 const devKeys = {'flavor', 'entrypoint', 'args', 'guard_component'};
@@ -212,12 +231,28 @@ AppConfig parseConfig(String text, {required String root}) {
         throw FrkException("$where: release_artifacts may contain 'aab' and 'apk'.");
       }
       final cert = _string(section, 'upload_cert_sha256', where);
+      PlayConfig? play;
+      if (section['play'] != null) {
+        final playWhere = '$where.play';
+        final playSection = _map(section['play'], playWhere);
+        _onlyKeys(playSection, playWhere, playKeys);
+        final team = _string(playSection, 'team', playWhere, required: true)!;
+        if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$').hasMatch(team)) {
+          throw FrkException("$playWhere: team '$team' must be letters, digits, '.', '_' or '-'.");
+        }
+        final sa = _string(playSection, 'service_account', playWhere);
+        if (sa != null && (sa.contains('/') || sa.contains(r'\') || !sa.endsWith('.json'))) {
+          throw FrkException('$playWhere: service_account is a .json file name in the frk store, not a path.');
+        }
+        play = PlayConfig(team: team, serviceAccount: sa);
+      }
       android = AndroidConfig(
         applicationId: _string(section, 'application_id', where, required: true)!,
         release: options,
         releaseArtifacts: artifacts,
         secrets: _string(section, 'secrets', where) ?? app,
         uploadCertSha256: cert == null ? null : normaliseFingerprint(cert),
+        play: play,
       );
     }
   }
