@@ -175,7 +175,7 @@ void _tests() {
     expect(File(p.join(legacyDir('inside'), 'upload.p12')).existsSync(), isTrue);
     expect(File(pw).existsSync(), isTrue);
     // The migrated settings still open the key.
-    s.write('release.yaml', '${_androidYaml}  secrets: withref\n');
+    s.write('release.yaml', '$_androidYaml  secrets: withref\n');
     final doctor = s.frk(['doctor']);
     expect('${doctor.stdout}', contains("key 'upload' opens"), reason: output(doctor));
   });
