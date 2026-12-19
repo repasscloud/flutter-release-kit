@@ -81,6 +81,14 @@ void main() {
       expect('${s.frk(['keys', 'import', 'google', '--team', '../x', notSa]).stderr}', contains('--team'));
       expect(s.frk(['keys', 'import', 'google', notSa]).exitCode, 2);
 
+      // Two different files with the same name in one call.
+      final twin = File(p.join(s.root, 'elsewhere', 'other.json'))..parent.createSync();
+      twin.writeAsStringSync(jsonEncode({'type': 'service_account', 'client_email': 'b@x', 'private_key': 'k'}));
+      final first = serviceAccount('other.json');
+      expect('${s.frk(['keys', 'import', 'google', '--team', 'u', first, twin.path, '--yes']).stderr}',
+          contains('same name but different contents'));
+      expect(Directory(p.join(s.frkHome, 'teams', 'u')).existsSync(), isFalse);
+
       final good = serviceAccount('play.json');
       final dest = File(p.join(s.frkHome, 'teams', 't', 'google', 'play.json'))..parent.createSync(recursive: true);
       dest.writeAsStringSync('{}');

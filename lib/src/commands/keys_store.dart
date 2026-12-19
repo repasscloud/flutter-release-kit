@@ -242,6 +242,11 @@ int keysImport(String provider, String team, List<String> files, {required bool 
       if (item.problem != null) throw FrkException('$f is ${item.problem}.');
     }
     final dest = p.join(dir, p.basename(source));
+    final clash = plan.where((e) => e.$2 == dest && _sha(e.$1) != _sha(source));
+    if (clash.isNotEmpty) {
+      throw FrkException('$f and ${clash.first.$1} have the same name but different contents; '
+          'import them separately with different names.');
+    }
     if (File(dest).existsSync() && _sha(dest) != _sha(source)) {
       throw FrkException('$dest already exists and is a different file. frk never overwrites it.');
     }
