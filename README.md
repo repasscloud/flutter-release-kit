@@ -206,10 +206,12 @@ The first line gives editors completion and validation. Every setting is in the
 
 ## Signing and secrets
 
-- **One key per app**, in `~/.android-keys/<app>/`. Its settings are in
-  `~/.config/flutter-release/<app>/android-signing.env`. Both are outside the
-  repository, with folders 700 and files 600. `frk doctor --fix` corrects
-  permissions.
+- **One key per app**, in the frk store at `~/.config/frk/apps/<app>/android/`,
+  with its settings file next to it. Both are outside the repository, with
+  folders 700 and files 600. `frk doctor --fix` corrects permissions.
+  Passwords can stay in the macOS keychain or the Linux Secret Service
+  ([`frk secrets`](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/commands.md#frk-secrets)).
+  Setups made with frk 0.2 keep working.
 - **Checked before and after the build.** frk opens the key before building,
   and pins its fingerprint if you set `upload_cert_sha256`. After the build,
   it rejects any artefact that is debug-signed, signed by another key or built

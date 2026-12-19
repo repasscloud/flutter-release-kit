@@ -32,7 +32,9 @@ lib/src/
   config.dart                 release.yaml model and strict validation
   version.dart                vX.Y.Z tags, pubspec version line
   git.dart                    the few git operations frk uses
-  secrets.dart                android-signing.env parsing, permission checks
+  secrets.dart                Android signing settings (store, frk 0.2 location, FRK_ANDROID_*), permission checks
+  store.dart                  the frk store: root per OS, layout, store.yaml schema_version
+  secret_store.dart           secret references and backends: keychain, secret-service, env, file
   android_tools.dart          keytool, apksigner, application ID checks
   apple_tools.dart            Xcode, iOS platform and CocoaPods readiness checks
   zip.dart                    minimal zip reader (AAB manifest check without aapt2)

@@ -130,6 +130,18 @@ const androidKeys = {'application_id', 'release_artifacts', 'secrets', 'upload_c
 /// Settings allowed in each `dev.<target>:` section (`guard_component`: Android only).
 const devKeys = {'flavor', 'entrypoint', 'args', 'guard_component'};
 
+/// Like [loadConfig], but null when there is no release.yaml (an invalid one
+/// still throws).
+AppConfig? findConfig([String? start]) {
+  var dir = Directory(start ?? Directory.current.path).absolute;
+  while (true) {
+    if (File(p.join(dir.path, configFileName)).existsSync()) return loadConfig(dir.path);
+    final parent = dir.parent;
+    if (parent.path == dir.path) return null;
+    dir = parent;
+  }
+}
+
 /// Finds release.yaml in [start] or a parent folder and loads it.
 AppConfig loadConfig([String? start]) {
   var dir = Directory(start ?? Directory.current.path).absolute;

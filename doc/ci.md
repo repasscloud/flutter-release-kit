@@ -51,9 +51,12 @@ and its passwords as CI secrets, which is exactly what frk's local design
 avoids. If you do it:
 
 1. Store the keystore (base64) and the passwords as encrypted CI secrets.
-2. In the job, write the keystore and an `android-signing.env` to a temporary
-   folder outside the checkout, with permissions 700 and 600. Set
-   `FRK_CONFIG_HOME` to that folder.
+2. In the job, write the keystore to a temporary folder outside the checkout,
+   with permissions 700 and 600. Then set `FRK_ANDROID_KEYSTORE` to its path,
+   and `FRK_ANDROID_STORE_PASSWORD`, `FRK_ANDROID_KEY_ALIAS` and
+   `FRK_ANDROID_KEY_PASSWORD` from the secrets. `frk secrets ci-env` lists the
+   names. (Writing an `android-signing.env` and setting `FRK_CONFIG_HOME`, as
+   before, still works.)
 3. Check out with full history and tags (`fetch-depth: 0`), so the version
    check sees every earlier release.
 4. Run `frk release vX.Y.Z android`, then push the commit and tag, and upload

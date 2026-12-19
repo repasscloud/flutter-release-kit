@@ -10,6 +10,7 @@ import 'commands/init.dart';
 import 'commands/install.dart';
 import 'commands/keys.dart';
 import 'commands/release.dart';
+import 'commands/secrets.dart';
 import 'commands/verify.dart';
 import 'config.dart';
 import 'devices.dart';
@@ -67,6 +68,7 @@ class FrkRunner extends CommandRunner<int> {
       DoctorCommand(),
       VersionCommand(),
       KeysCommand(),
+      SecretsCommand(),
       DevicesCommand(),
       RunCommand(),
       BuildCommand(),
@@ -248,6 +250,106 @@ class KeysInitCommand extends FrkCommand {
     if (rest.length != 1 || rest.single != 'android') usageException('use: frk keys init android');
     await keysInitAndroid(loadConfig(), dname: args.option('dname'));
     return 0;
+  }
+}
+
+class SecretsCommand extends FrkCommand {
+  SecretsCommand() {
+    addSubcommand(SecretsSetCommand());
+    addSubcommand(SecretsExistsCommand());
+    addSubcommand(SecretsDeleteCommand());
+    addSubcommand(SecretsListCommand());
+    addSubcommand(SecretsCiEnvCommand());
+  }
+  @override
+  final name = 'secrets';
+  @override
+  final description = 'Store and check passwords and tokens in this computer\'s secret store (never prints them).';
+  @override
+  final category = 'Set up';
+  @override
+  String get usageFooter => '\nA secret reference is <backend>:<name>. Backends: keychain (macOS), '
+      'secret-service (Linux), env (environment variable), file (a private file). '
+      'Example: keychain:frk:my-app:android-store-password';
+}
+
+String _oneRef(FrkCommand c, String verb) {
+  if (c.rest.length != 1) c.usageException('use: frk secrets $verb <backend>:<name>');
+  return c.rest.single;
+}
+
+class SecretsSetCommand extends FrkCommand {
+  SecretsSetCommand() {
+    argParser.addFlag('stdin',
+        negatable: false, help: 'Read the value from standard input instead of asking (for scripts).');
+  }
+  @override
+  final name = 'set';
+  @override
+  final description = 'Save a secret (asked for twice without echo, or read from --stdin). Replaces an older value.';
+  @override
+  String get invocation => 'frk secrets set <backend>:<name> [--stdin]';
+  @override
+  Future<int> run() async {
+    await secretsSet(_oneRef(this, 'set'), fromStdin: args.flag('stdin'));
+    return 0;
+  }
+}
+
+class SecretsExistsCommand extends FrkCommand {
+  @override
+  final name = 'exists';
+  @override
+  final description = 'Exit 0 when a secret is stored, 1 when not. Never prints the value.';
+  @override
+  String get invocation => 'frk secrets exists <backend>:<name>';
+  @override
+  Future<int> run() async => secretsExists(_oneRef(this, 'exists'));
+}
+
+class SecretsDeleteCommand extends FrkCommand {
+  SecretsDeleteCommand() {
+    argParser.addFlag('yes', abbr: 'y', negatable: false, help: 'Do not ask for confirmation.');
+  }
+  @override
+  final name = 'delete';
+  @override
+  final description = 'Delete a stored secret (asks first).';
+  @override
+  String get invocation => 'frk secrets delete <backend>:<name> [--yes]';
+  @override
+  Future<int> run() async => secretsDelete(_oneRef(this, 'delete'), yes: args.flag('yes'));
+}
+
+class SecretsListCommand extends FrkCommand {
+  SecretsListCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'list';
+  @override
+  final description = 'Show the secrets this app uses and whether each is available (never their values).';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return secretsList(findConfig(), json: Output.json);
+  }
+}
+
+class SecretsCiEnvCommand extends FrkCommand {
+  SecretsCiEnvCommand() {
+    argParser.addFlag('json', negatable: false, help: 'Print as JSON.');
+  }
+  @override
+  final name = 'ci-env';
+  @override
+  final description = 'Print the environment variable names a CI job sets for this app (names only).';
+  @override
+  Future<int> run() async {
+    noPositional();
+    Output.json = args.flag('json');
+    return secretsCiEnv(findConfig(), json: Output.json);
   }
 }
 

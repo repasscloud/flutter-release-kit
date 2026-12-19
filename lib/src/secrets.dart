@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'links.dart';
+import 'secret_store.dart';
 import 'shell.dart';
+import 'store.dart';
 
 /// Root for per-app secrets. `FRK_CONFIG_HOME` overrides it (used by tests).
 String secretsRoot() {
@@ -70,7 +72,24 @@ void ensurePrivateDir(String dir) {
   makePrivate(dir);
 }
 
-/// Android signing settings from `~/.config/flutter-release/<app>/android-signing.env`.
+/// Where this app's Android signing settings come from.
+enum SigningSourceKind {
+  /// `<frk store>/apps/<app>/android/signing.env`.
+  store,
+
+  /// `~/.config/flutter-release/<app>/android-signing.env` (frk 0.2 and
+  /// earlier; `FRK_CONFIG_HOME` moves it).
+  legacy,
+
+  /// `FRK_ANDROID_*` environment variables, for CI.
+  environment,
+}
+
+/// Android signing settings: a private settings file in the frk store (or the
+/// older location), or `FRK_ANDROID_*` environment variables on CI.
+///
+/// A password may be given directly (`ANDROID_STORE_PASSWORD=...`) or as a
+/// reference to a secret store (`ANDROID_STORE_PASSWORD_REF=keychain:...`).
 class AndroidSigning {
   AndroidSigning({
     required this.file,
@@ -78,13 +97,16 @@ class AndroidSigning {
     required this.storePassword,
     required this.keyAlias,
     required this.keyPassword,
+    this.source = SigningSourceKind.store,
   });
 
+  /// The settings file, or a description such as `FRK_ANDROID_* environment variables`.
   final String file;
   final String keystore;
   final String storePassword;
   final String keyAlias;
   final String keyPassword;
+  final SigningSourceKind source;
 
   static const keys = {
     'ANDROID_KEYSTORE',
@@ -93,22 +115,70 @@ class AndroidSigning {
     'ANDROID_KEY_PASSWORD',
   };
 
-  static String pathFor(String secretsName) => p.join(secretsRoot(), secretsName, 'android-signing.env');
+  static const _refKeys = {'ANDROID_STORE_PASSWORD_REF', 'ANDROID_KEY_PASSWORD_REF'};
 
-  /// Loads and validates the file. Does not check permissions (see doctor).
-  static AndroidSigning load(String secretsName, {required String repoRoot}) {
-    final file = pathFor(secretsName);
-    if (!File(file).existsSync()) {
-      throw FrkException('$file not found. Run `frk keys init android` for a new key, or create it '
-          'for an existing key (${guidePart(3)}).');
+  /// The environment variables CI sets instead of a settings file. The same
+  /// names reach the Gradle snippet.
+  static const environmentKeys = {
+    'FRK_ANDROID_KEYSTORE',
+    'FRK_ANDROID_STORE_PASSWORD',
+    'FRK_ANDROID_KEY_ALIAS',
+    'FRK_ANDROID_KEY_PASSWORD',
+  };
+
+  /// The settings file in the frk store (where new keys go).
+  static String pathFor(String secretsName) => p.join(FrkStore.androidDir(secretsName), 'signing.env');
+
+  /// The settings file used by frk 0.2 and earlier.
+  static String legacyPathFor(String secretsName) => p.join(FrkStore.legacyRoot, secretsName, 'android-signing.env');
+
+  /// The settings file frk reads: the store's, else the legacy one when only
+  /// that exists. Null when neither exists.
+  static ({String path, SigningSourceKind kind})? locateFile(String secretsName) {
+    final current = pathFor(secretsName);
+    if (File(current).existsSync()) return (path: current, kind: SigningSourceKind.store);
+    final legacy = legacyPathFor(secretsName);
+    if (File(legacy).existsSync()) return (path: legacy, kind: SigningSourceKind.legacy);
+    return null;
+  }
+
+  /// True when CI provides the signing settings as environment variables.
+  static bool get environmentProvided => (Platform.environment['FRK_ANDROID_KEYSTORE'] ?? '').isNotEmpty;
+
+  /// Loads and validates the settings. Does not check permissions of folders
+  /// (see doctor).
+  static AndroidSigning load(String secretsName, {required String repoRoot, SecretStore store = const SecretStore()}) {
+    final located = locateFile(secretsName);
+    final Map<String, String> values;
+    final String file;
+    final SigningSourceKind kind;
+    if (located != null) {
+      file = located.path;
+      kind = located.kind;
+      if (!isPrivate(file)) {
+        throw FrkException(
+            '$file can be read by other users (mode ${octal(permissionBits(file)!)}). Run: frk doctor --fix');
+      }
+      final raw = parseEnvFile(File(file).readAsStringSync(), name: file, allowed: {...keys, ..._refKeys});
+      values = {...raw};
+      for (final key in ['ANDROID_STORE_PASSWORD', 'ANDROID_KEY_PASSWORD']) {
+        final ref = raw['${key}_REF'];
+        if (ref == null || ref.isEmpty) continue;
+        if ((raw[key] ?? '').isNotEmpty) throw FrkException('$file sets both $key and ${key}_REF; keep one.');
+        values[key] = store.read(SecretRef.parse(ref));
+      }
+    } else if (environmentProvided) {
+      file = 'FRK_ANDROID_* environment variables';
+      kind = SigningSourceKind.environment;
+      values = {for (final key in keys) key: Platform.environment['FRK_$key'] ?? ''};
+    } else {
+      throw FrkException('${pathFor(secretsName)} not found. Run `frk keys init android` for a new key, or '
+          'create it for an existing key (${guidePart(3)}). On CI, set ${environmentKeys.join(', ')} instead.');
     }
-    if (!isPrivate(file)) {
-      throw FrkException(
-          '$file can be read by other users (mode ${octal(permissionBits(file)!)}). Run: frk doctor --fix');
-    }
-    final values = parseEnvFile(File(file).readAsStringSync(), name: file, allowed: keys);
     for (final key in keys) {
-      if ((values[key] ?? '').isEmpty) throw FrkException('$file is missing $key.');
+      if ((values[key] ?? '').isEmpty) {
+        throw FrkException('$file is missing ${kind == SigningSourceKind.environment ? 'FRK_$key' : key}.');
+      }
     }
     var keystore = expandHome(values['ANDROID_KEYSTORE']!);
     if (!p.isAbsolute(keystore)) {
@@ -117,7 +187,8 @@ class AndroidSigning {
     keystore = p.normalize(keystore);
     if (!File(keystore).existsSync()) throw FrkException('keystore not found: $keystore');
     if (p.isWithin(p.normalize(p.absolute(repoRoot)), keystore)) {
-      throw FrkException('the keystore $keystore is inside the repository. Keep it in ~/.android-keys/<app>/.');
+      throw FrkException(
+          'the keystore $keystore is inside the repository. Keep it in ${FrkStore.androidDir('<app>')}/.');
     }
     return AndroidSigning(
       file: file,
@@ -125,6 +196,7 @@ class AndroidSigning {
       storePassword: values['ANDROID_STORE_PASSWORD']!,
       keyAlias: values['ANDROID_KEY_ALIAS']!,
       keyPassword: values['ANDROID_KEY_PASSWORD']!,
+      source: kind,
     );
   }
 
