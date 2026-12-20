@@ -68,9 +68,10 @@ void main() {
           contains('keychain, secret-service, wincred, env, file'));
     });
 
-    test('wincred: says it is not available yet and points to the issue', () {
+    test('wincred: says it is planned for 0.5.0 and points to the issue', () {
       final r = s.frk(['secrets', 'exists', 'wincred:x']);
       expect(r.exitCode, 1);
+      expect('${r.stderr}', contains('planned for frk 0.5.0'));
       expect('${r.stderr}', contains('issues/75'));
     });
 

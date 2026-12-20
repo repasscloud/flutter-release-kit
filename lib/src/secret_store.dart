@@ -14,7 +14,7 @@ import 'shell.dart';
 ///   work as they are.
 /// - `secret-service`: the Linux Secret Service (GNOME Keyring, KWallet) via
 ///   `secret-tool`, with attributes `service=<name>` and `account=<user>`.
-/// - `wincred`: Windows Credential Manager (not yet supported; see #75).
+/// - `wincred`: Windows Credential Manager (planned for 0.5.0; see #75).
 /// - `env`: an environment variable, for CI.
 /// - `file`: the whole content of a private (600) file, without a final line
 ///   break.
@@ -212,7 +212,7 @@ class SecretStore {
       };
 }
 
-const _wincredUnsupported = 'the Windows Credential Manager backend (wincred:) is not available yet '
+const _wincredUnsupported = 'the Windows Credential Manager backend (wincred:) is planned for frk 0.5.0 '
     '(https://github.com/repasscloud/flutter-release-kit/issues/75). Use env: or file: references on Windows for now.';
 
 void _requireOs(SecretRef ref, bool ok, String os) {

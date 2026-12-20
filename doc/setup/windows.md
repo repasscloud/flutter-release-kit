@@ -33,7 +33,7 @@ The frk store is `%APPDATA%\frk\`. Like everything in your user profile it is
 readable only by your account (and administrators); frk doesn't change
 Windows permissions.
 
-The Windows Credential Manager backend (`wincred:`) is not available yet
+The Windows Credential Manager backend (`wincred:`) is planned for frk 0.5.0
 ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)). Until
 it is, keep passwords in a private file inside the store and refer to it:
 

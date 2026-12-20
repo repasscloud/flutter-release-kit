@@ -105,17 +105,20 @@ tool/release-macos-binary.sh --dry-run   # build and sign everything; nothing se
 tool/release-macos-binary.sh             # the release: also notarise, staple and check
 ```
 
-It writes `dist/frk-<version>-macos-<arch>/`:
+It writes `dist/frk-<version>-aarch64-apple-darwin/`:
 
 | File | What it is |
 | --- | --- |
 | `frk` | The binary: Developer ID signed, hardened runtime, notarised |
-| `frk-<version>-macos-<arch>.zip` | The same binary, alone at the top of the zip (for Homebrew and downloads) |
-| `frk-<version>-macos-<arch>.dmg` | A laid-out window (drag frk to `bin`, which links to `/usr/local/bin`); signed, notarised and stapled |
+| `frk-<version>-aarch64-apple-darwin.tar.gz` | The same binary, alone at the top of the tarball (for Homebrew and downloads) |
+| `frk-<version>-aarch64-apple-darwin.dmg` | A laid-out window (drag frk to `bin`, which links to `/usr/local/bin`); signed, notarised and stapled |
 | `SHA256SUMS` | Checksums of the three |
 
 The version comes from the new binary's own `frk --version` and must match
-`pubspec.yaml`. The binary is built for the Mac's CPU (arm64 or x64).
+`pubspec.yaml`. frk's macOS binary is for Apple silicon only, so the script
+runs on an Apple silicon Mac and refuses an Intel one (Dart can't
+cross-compile for Intel Macs). Intel Macs install frk with `dart pub global
+activate flutter_release_kit`.
 
 You need, once per Mac:
 
@@ -132,9 +135,9 @@ You need, once per Mac:
 
 What it does, in order: `dart compile exe`; `codesign --options runtime
 --timestamp` with `tool/macos/frk.entitlements`; checks the signature and runs
-the binary; zips it; builds the DMG with dmgbuild (`tool/macos/dmg/`) and
+the binary; packs it into a tarball; builds the DMG with dmgbuild (`tool/macos/dmg/`) and
 signs it; `notarytool submit --wait`; `stapler staple`; `spctl` on the DMG and
-on a quarantined copy of the zipped binary; mounts the DMG and runs frk from
+on a quarantined copy of the binary from the tarball; mounts the DMG and runs frk from
 it; writes `SHA256SUMS`.
 
 Notes:
@@ -144,12 +147,15 @@ Notes:
   requires the hardened runtime, and under it the Dart AOT runtime is killed
   at launch (exit 137) without this entitlement. `allow-jit` is not enough.
 - One notarisation covers all three files: Apple's ticket is for the binary's
-  code hash, and the DMG holds the same binary as the zip.
-- Only the DMG can be stapled. Gatekeeper checks the binary and the zip online
+  code hash, and the DMG holds the same binary as the tarball.
+- Only the DMG can be stapled. Gatekeeper checks the binary from the tarball online
   the first time a quarantined copy runs. Homebrew doesn't quarantine what it
   installs.
 - `spctl --type execute` rejects any command-line tool as "not an app"; assess
   it with `--type install`.
+- Homebrew: the formula in [repasscloud/homebrew-tap](https://github.com/repasscloud/homebrew-tap)
+  installs `frk` from the tarball attached to the GitHub release. After each
+  release, update its `url` and `sha256` (from `SHA256SUMS`) in that repo.
 - To change the DMG's look, edit `tool/macos/dmg/background.py` and
   `settings.py` together (icon positions must match), then check with
   `--dry-run`.

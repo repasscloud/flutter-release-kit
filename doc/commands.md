@@ -160,7 +160,7 @@ A secret reference is `<backend>:<name>`:
 | --- | --- | --- |
 | `keychain` | macOS login keychain (generic password; account = your user, or `name@account`) | `keychain:frk:my-app:android-store-password` |
 | `secret-service` | Linux Secret Service (GNOME Keyring, KWallet) via `secret-tool` | `secret-service:frk:my-app:android-store-password` |
-| `wincred` | Windows Credential Manager. Not available yet ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | |
+| `wincred` | Windows Credential Manager. Planned for 0.5.0 ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | |
 | `env` | An environment variable (read only), for CI | `env:FRK_ANDROID_STORE_PASSWORD` |
 | `file` | The content of a private (600) file | `file:~/secrets/play-token.txt` |
 

@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
 # Builds frk with frk's own source, then signs and notarises it for macOS:
-# a standalone binary, a zip and a DMG, ready to distribute.
+# a standalone binary, a tarball and a DMG, ready to distribute.
 #
 #   tool/release-macos-binary.sh [--dry-run] [--identity <name>] [--notary-profile <name>]
 #
-# Writes dist/frk-<version>-macos-<arch>/:
-#   frk                               the signed, notarised binary
-#   frk-<version>-macos-<arch>.zip    the binary, zipped (for Homebrew and downloads)
-#   frk-<version>-macos-<arch>.dmg    a laid-out DMG: drag frk to bin; stapled
-#   SHA256SUMS                        checksums of all three
+# Writes dist/frk-<version>-aarch64-apple-darwin/:
+#   frk                                         the signed, notarised binary
+#   frk-<version>-aarch64-apple-darwin.tar.gz   the binary alone (for Homebrew and downloads)
+#   frk-<version>-aarch64-apple-darwin.dmg      a laid-out DMG: drag frk to bin; stapled
+#   SHA256SUMS                                  checksums of all three
 #
 # Steps: compile with `dart compile exe`; sign with a Developer ID Application
 # certificate and the hardened runtime; check the signature; run the new frk,
-# which reports the version every file is named after; build the zip and the
-# DMG; sign the DMG; notarise it (Apple's ticket covers the binary inside, and
-# so the same binary in the zip); staple the DMG; check Gatekeeper accepts the
-# DMG and a quarantined copy of the zipped binary; write SHA256SUMS.
+# which reports the version every file is named after; build the tarball and
+# the DMG; sign the DMG; notarise it (Apple's ticket covers the binary inside,
+# and so the same binary in the tarball); staple the DMG; check Gatekeeper
+# accepts the DMG and a quarantined copy of the binary from the tarball; write
+# SHA256SUMS.
 #
 # --dry-run builds and signs everything but sends nothing to Apple: no
 # notarisation, no stapling, no Gatekeeper checks.
 #
-# The binary is built for this Mac's CPU (arm64 or x86_64). Notary credentials
-# stay in the keychain profile made by `xcrun notarytool store-credentials`;
-# they are never read, printed or passed on a command line here.
+# frk ships for Apple silicon only, so run this on an Apple silicon Mac (Dart
+# can't cross-compile for Intel Macs). Notary credentials stay in the keychain
+# profile made by `xcrun notarytool store-credentials`; they are never read,
+# printed or passed on a command line here.
 #
 # Environment: FRK_SIGN_IDENTITY, FRK_NOTARY_PROFILE (the flags win), and
 # FRK_PYTHON: a Python 3.11 or newer for the DMG tools (otherwise the first
@@ -39,7 +41,7 @@ dry_run=false
 
 fail() { echo "error: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
-usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while (($#)); do
   case $1 in
@@ -54,10 +56,18 @@ done
 
 # ---------------------------------------------------------------- preflight
 [[ $(uname -s) == Darwin ]] || fail "this script runs on macOS only"
-for tool in dart codesign xcrun ditto shasum plutil security iconutil tiffutil diskutil; do
+for tool in dart codesign xcrun tar shasum plutil security iconutil tiffutil diskutil; do
   command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
 [[ -f $entitlements ]] || fail "missing $entitlements"
+
+# Apple silicon only: dart compile exe builds for this Mac's CPU and can't
+# target Intel Macs.
+case $(uname -m) in
+  arm64) triple=aarch64-apple-darwin ;;
+  x86_64) fail "frk's macOS binary is for Apple silicon only; run this on an Apple silicon Mac. Intel Macs install frk with: dart pub global activate flutter_release_kit" ;;
+  *) fail "unsupported CPU: $(uname -m)" ;;
+esac
 
 # The DMG tools (tool/macos/dmg/requirements.txt) need Python 3.11 or newer.
 # Apple's /usr/bin/python3 is older, so look further, and check before building.
@@ -75,12 +85,6 @@ else
   done
   [[ -n $python ]] || fail "the DMG tools need Python 3.11 or newer (brew install python), or set FRK_PYTHON"
 fi
-
-case $(uname -m) in
-  arm64) arch=arm64 ;;
-  x86_64) arch=x64 ;;
-  *) fail "unsupported CPU: $(uname -m)" ;;
-esac
 
 # One matching, valid signing identity (by name or SHA-1), or codesign fails unclearly.
 matches=$(security find-identity -v -p codesigning | grep -cF -e "\"$identity" -e ") $identity " || true)
@@ -107,7 +111,7 @@ trap cleanup EXIT
 bin="$work/frk"
 
 # ------------------------------------------------------- build frk with frk
-step "Compiling frk from $(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo 'this checkout') for macOS $arch"
+step "Compiling frk from $(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo 'this checkout') for $triple"
 (cd "$root" && dart pub get >/dev/null && dart compile exe bin/frk.dart -o "$bin")
 
 step "Signing with \"$identity\" (hardened runtime)"
@@ -135,15 +139,18 @@ pubspec=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' "$root/pubspec.yaml")
 "$bin" --help >/dev/null || fail "frk --help failed"
 echo "frk $version"
 
-name="frk-$version-macos-$arch"
-zip="$work/$name.zip"
+name="frk-$version-$triple"
+tarball="$work/$name.tar.gz"
 dmg="$work/$name.dmg"
 
-# --------------------------------------------------------------------- zip
-step "Zipping the binary"
-# frk at the top of the zip (Homebrew installs it from there), and no
-# AppleDouble files: the signature is inside the binary.
-(cd "$work" && ditto -c -k --norsrc --noextattr --noacl frk "$name.zip")
+# ----------------------------------------------------------------- tarball
+step "Packing the binary into a tarball"
+# frk alone at the top (Homebrew installs it from there), owned by root, and
+# no AppleDouble files, extended attributes or ACLs: the signature is inside
+# the binary.
+COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --no-acls --uid 0 --gid 0 \
+  -czf "$tarball" -C "$work" frk
+[[ $(tar -tzf "$tarball") == frk ]] || fail "the tarball should hold only frk"
 
 # --------------------------------------------------------------------- DMG
 step "Building the DMG"
@@ -196,15 +203,16 @@ else
   grep -q 'source=Notarized Developer ID' <<<"$check" || fail "the DMG isn't notarised: $check"
   echo "DMG: accepted, Notarized Developer ID"
 
-  ditto -x -k "$zip" "$tmp/unzipped"
-  copy="$tmp/unzipped/frk"
+  mkdir "$tmp/unpacked"
+  tar -xzf "$tarball" -C "$tmp/unpacked"
+  copy="$tmp/unpacked/frk"
   xattr -w com.apple.quarantine "$quarantine" "$copy"
   # A command-line tool isn't an app bundle: assess it as an install.
   check=$(spctl --assess --type install --verbose=4 "$copy" 2>&1) ||
-    fail "Gatekeeper rejects the zipped binary: $check"
-  grep -q 'source=Notarized Developer ID' <<<"$check" || fail "the zipped binary isn't notarised: $check"
-  [[ $("$copy" --version) == "frk $version" ]] || fail "a quarantined copy of the zipped binary did not run"
-  echo "Zipped binary (quarantined copy): accepted, Notarized Developer ID, runs"
+    fail "Gatekeeper rejects the binary from the tarball: $check"
+  grep -q 'source=Notarized Developer ID' <<<"$check" || fail "the binary from the tarball isn't notarised: $check"
+  [[ $("$copy" --version) == "frk $version" ]] || fail "a quarantined copy of the binary from the tarball did not run"
+  echo "Binary from the tarball (quarantined copy): accepted, Notarized Developer ID, runs"
 
   # Prints "<dev>\t<hint>\t<mount point>"; the mount point may hold spaces.
   # Single-hyphen options: older macOS (Ventura) rejects the -- spellings.
@@ -223,8 +231,8 @@ out="$root/dist/$name"
 rm -rf "$out"
 mkdir -p "$out"
 cp -p "$bin" "$out/frk"
-mv "$zip" "$dmg" "$out/"
-(cd "$out" && shasum -a 256 frk "$name.zip" "$name.dmg" >SHA256SUMS)
+mv "$tarball" "$dmg" "$out/"
+(cd "$out" && shasum -a 256 frk "$name.tar.gz" "$name.dmg" >SHA256SUMS)
 codesign --verify --strict "$out/frk"
 
 echo

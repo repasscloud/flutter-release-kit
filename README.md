@@ -75,6 +75,15 @@ For Android, frk also opens the signing key before building, and checks every
 
 ## Install
 
+On a Mac with Apple silicon, Homebrew installs a signed, notarised frk that
+needs no Dart SDK:
+
+```sh
+brew install repasscloud/tap/frk
+```
+
+Anywhere else (Linux, Windows, Intel Macs), install it with Dart:
+
 ```sh
 dart pub global activate flutter_release_kit
 ```

@@ -61,20 +61,22 @@ void main() {
       expect(r.exitCode, 0);
       expect(r.stdout, contains('--dry-run'));
       expect(r.stdout, contains('--notary-profile'));
+      expect(r.stdout, isNot(contains('set -euo')), reason: 'usage stops at the header');
     });
 
     /// A folder of stand-ins for the macOS tools the script checks for, with
-    /// `uname` reporting an Apple silicon Mac. Returns the PATH to use.
-    String fakeMac(Directory dir, {required String pythonVersion}) {
+    /// `uname` reporting a Mac with [cpu] (Apple silicon by default). Returns
+    /// the PATH to use.
+    String fakeMac(Directory dir, {required String pythonVersion, String cpu = 'arm64'}) {
       void stub(String name, String body) {
         final f = File('${dir.path}/$name')..writeAsStringSync('#!/bin/sh\n$body\n');
         Process.runSync('chmod', ['+x', f.path]);
       }
 
-      for (final t in ['dart', 'codesign', 'xcrun', 'ditto', 'shasum', 'plutil', 'iconutil', 'tiffutil', 'diskutil']) {
+      for (final t in ['dart', 'codesign', 'xcrun', 'tar', 'shasum', 'plutil', 'iconutil', 'tiffutil', 'diskutil']) {
         stub(t, 'echo "unexpected call: $t \$*" >&2; exit 99');
       }
-      stub('uname', r'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac');
+      stub('uname', 'case "\$1" in -s) echo Darwin ;; -m) echo $cpu ;; *) echo Darwin ;; esac');
       stub('security', r'''echo '  1) 0123456789ABCDEF "Developer ID Application: Test (TEAM123456)"' ''');
       final (major, minor) = (pythonVersion.split('.')[0], pythonVersion.split('.')[1]);
       stub('fakepython', 'exec /usr/bin/env python3 -c "import sys; sys.exit(($major, $minor) < (3, 11))"');
@@ -93,6 +95,30 @@ void main() {
       expect(r.stderr, contains('is not Python 3.11 or newer'));
       expect(r.stderr, isNot(contains('unexpected call')), reason: 'nothing may run before the check');
     }, skip: hasPython3 ? null : 'needs python3');
+
+    test('refuses an Intel Mac before building', () {
+      // frk's macOS binary is Apple silicon only (Dart can't cross-compile).
+      final dir = Directory.systemTemp.createTempSync('frk-fakemac');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = fakeMac(dir, pythonVersion: '3.12', cpu: 'x86_64');
+      final r = Process.runSync('bash', [script, '--dry-run'],
+          environment: {'PATH': path, 'FRK_PYTHON': '${dir.path}/fakepython'}, includeParentEnvironment: false);
+      expect(r.exitCode, 1, reason: '${r.stderr}');
+      expect(r.stderr, contains('Apple silicon only'));
+      expect(r.stderr, contains('dart pub global activate flutter_release_kit'));
+      expect(r.stderr, isNot(contains('unexpected call')), reason: 'nothing may run before the check');
+    });
+
+    test('names the Homebrew tarball and DMG after the aarch64 target triple', () {
+      final text = File(script).readAsStringSync();
+      expect(text, contains('arm64) triple=aarch64-apple-darwin'));
+      expect(text, contains(r'name="frk-$version-$triple"'));
+      expect(text, contains(r'tarball="$work/$name.tar.gz"'));
+      // frk alone at the top, with no AppleDouble files or extended attributes.
+      expect(text, contains('COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --no-acls'));
+      expect(text, contains(r'shasum -a 256 frk "$name.tar.gz" "$name.dmg"'));
+      expect(text, isNot(contains('.zip')));
+    });
 
     test('mounts the DMG with option spellings older macOS accepts', () {
       // Regression: Ventura's diskutil rejects --mountOptions/--readOnly.
