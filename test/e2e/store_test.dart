@@ -162,7 +162,7 @@ want=" "
 while [ \$# -ge 2 ]; do want="\$want\$1=\$2 "; shift 2; done
 match() { for kv in \$want; do case "\$(head -n 1 "\$1")" in *" \$kv "*) ;; *) return 1 ;; esac; done; }
 case "\$cmd" in
-  store) f="${items.path}/\$(date +%s%N)"; printf '%s\\n' "\$want" > "\$f"; cat >> "\$f" ;;
+  store) f="${items.path}/\$(printf %s "\$want" | cksum | cut -d' ' -f1)"; printf '%s\\n' "\$want" > "\$f"; cat >> "\$f" ;;
   lookup) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && { tail -n +2 "\$f"; exit 0; }; done; exit 1 ;;
   clear) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && rm "\$f"; done ;;
 esac
@@ -179,7 +179,10 @@ esac
     test('store tags the item application=frk and reads the value on stdin; lookup returns it', () async {
       expect(await set('secret-service:frk:demo', 'hunter2-long'), 0);
       expect(s.calls().join('\n'), isNot(contains('hunter2')));
-      expect(s.calls().last, 'args: store --label=frk: frk:demo application frk service frk:demo account alice');
+      expect(s.calls(), [
+        'args: store --label=frk: frk:demo application frk service frk:demo account alice',
+        'args: lookup service frk:demo account alice', // read back: no older item shadows it
+      ]);
       final item = items.listSync().single as File;
       expect(item.readAsLinesSync().first, contains('application=frk'));
       expect(s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'}).exitCode, 0);
@@ -194,6 +197,17 @@ esac
       r = s.frk(['secrets', 'delete', 'secret-service:frk:demo', '--yes'], env: {'USER': 'alice'});
       expect(r.exitCode, 0, reason: output(r));
       expect(items.listSync(), isEmpty);
+    });
+
+    test('updating an old-style item replaces it, so the new value is what reads back', () async {
+      // Regression: the new item (with application=frk) sat beside the old
+      // one, and a read could still return the old value.
+      File(p.join(items.path, '0legacy')).writeAsStringSync(' service=frk:demo account=alice \nold-value-123');
+      expect(await set('secret-service:frk:demo', 'new-value-456'), 0);
+      expect(items.listSync(), hasLength(1));
+      expect((items.listSync().single as File).readAsStringSync(), contains('application=frk'));
+      expect((items.listSync().single as File).readAsStringSync(), endsWith('new-value-456'));
+      expect(s.calls().join('\n'), isNot(contains('new-value')));
     });
 
     test('a missing secret and a missing or locked keyring are told apart', () async {

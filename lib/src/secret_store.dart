@@ -171,7 +171,7 @@ class SecretStore {
             what: 'could not save ${ref.name} in the keychain');
       case SecretBackend.secretService:
         if (value.contains('\n')) throw FrkException('a secret cannot contain a line break.');
-        await _runWithStdin(
+        Future<void> store() => _runWithStdin(
             'secret-tool',
             [
               'store', '--label=frk: ${ref.name}', //
@@ -182,6 +182,20 @@ class SecretStore {
             hint: 'install $_secretToolInstall. If it is installed, the keyring may be locked or there is no '
                 'Secret Service in this session (SSH, CI, a container): unlock it, or use a file: or env: '
                 'reference instead (doc/setup/linux.md)');
+        await store();
+        // An item saved without application=frk (by frk 0.2 or by hand) is
+        // not replaced by that store, and reads may still find it first.
+        // Clear every item for this service and account, then store once more.
+        if (tryRead(ref) != value) {
+          final r = capture('secret-tool', ['clear', 'service', ref.name, 'account', ref.effectiveAccount]);
+          final detail = '${r.stderr}'.trim();
+          if (r.exitCode != 0 && detail.isNotEmpty) throw FrkException(_secretServiceUnavailable(ref, detail));
+          await store();
+          if (tryRead(ref) != value) {
+            throw FrkException('$ref was saved, but reading it back gives a different value. Check the keyring for '
+                'other items with service ${ref.name} (Seahorse: Passwords and Keys), and remove them.');
+          }
+        }
       case SecretBackend.wincred:
         throw FrkException(_wincredUnsupported);
     }

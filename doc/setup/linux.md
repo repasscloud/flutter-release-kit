@@ -64,7 +64,8 @@ session (logged in on the desktop, keyring unlocked):
 frk doctor | grep 'secret store'          # Secret Service via secret-tool
 frk secrets set secret-service:frk:selftest        # type any value twice
 frk secrets exists secret-service:frk:selftest     # "is stored", exit 0
-secret-tool search application frk                 # shows the item and its attributes
+# its attributes; grep drops the line secret-tool prints with the value:
+secret-tool search application frk service frk:selftest | grep -v '^secret '
 frk secrets delete secret-service:frk:selftest --yes
 frk secrets exists secret-service:frk:selftest     # "is not stored", exit 1
 ```
