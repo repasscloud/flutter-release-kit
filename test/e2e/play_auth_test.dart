@@ -1580,6 +1580,27 @@ void _tests() {
       expect(wrote(), isFalse, reason: 'the old title is never sent back');
     });
 
+    test('a damaged snapshot stops pull with nothing changed, and pull --force rebuilds it', () async {
+      // Regression: pull --force (the advice) failed on the damaged file too,
+      // after it had already overwritten the listing files.
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final snapshot = File(p.join(s.repo, 'store/google/.last-pull.json'))..writeAsStringSync('{not json');
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');
+
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('pull --force'), reason: output(r));
+      expect(store('google/en-US/listing.yaml'), 'title: "Mine"\n', reason: 'nothing written');
+
+      r = await run(['publish', 'google', 'listing', 'pull', '--force']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(store('google/en-US/listing.yaml'), contains('"Demo"'));
+      expect((jsonDecode(snapshot.readAsStringSync()) as Map)['values'], contains('en-US/title'));
+      r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty);
+    });
+
     test('a pull that keeps a local file keeps its baseline, so the conflict is still caught', () async {
       expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
       File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');

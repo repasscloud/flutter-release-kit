@@ -936,6 +936,15 @@ Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
 /// Writes only local files; a local file that differs is kept unless --force.
 Future<int> publishGoogleListingPull({String? credentials, required bool dryRun, required bool force}) =>
     _withMetadata(credentials, null, (api, edit, remote, cfg, _) async {
+      // Read the snapshot before writing anything, so a damaged one stops the
+      // pull with nothing changed. --force rebuilds it.
+      Map<String, String>? previous;
+      try {
+        previous = readSnapshot(cfg.root);
+      } on FrkException {
+        if (!force) rethrow;
+        warn('store/$snapshotPath is damaged; --force writes it again from what store/ and Google Play now agree on.');
+      }
       // store/ as it is now, to know which values a kept file still holds.
       PlayMetadata? before;
       try {
@@ -982,8 +991,7 @@ Future<int> publishGoogleListingPull({String? credentials, required bool dryRun,
         // file's fields keep their earlier baseline (see advanceSnapshot).
         File(p.join(storeRoot(cfg.root), snapshotPath))
           ..parent.createSync(recursive: true)
-          ..writeAsStringSync(
-              snapshotFile(advanceSnapshot(readSnapshot(cfg.root), _afterPull(remote, before, writes), remote)));
+          ..writeAsStringSync(snapshotFile(advanceSnapshot(previous, _afterPull(remote, before, writes), remote)));
       }
       return conflicts.isEmpty ? 0 : 1;
     });
