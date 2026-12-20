@@ -1428,6 +1428,27 @@ void _tests() {
       expect(requests.where((q) => q.contains(':commit')), hasLength(1));
     });
 
+    test('after clearing a website, setting it again is an ordinary change, not a conflict', () async {
+      // Regression: apply saved the hash of "" as the baseline, so when Play
+      // then left the field out, restoring a value looked like a conflict.
+      final details = routes['GET $edits/edit-1/details']!.$2 as Map;
+      details['contactWebsite'] = 'https://old.example.com';
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      s.write('store/google/details.yaml', 'contact_email: "${details['contactEmail']}"\ncontact_website: ""\n');
+      var r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      details.remove('contactWebsite'); // Google Play leaves a cleared field out
+
+      s.write('store/google/details.yaml',
+          'contact_email: "${details['contactEmail']}"\ncontact_website: "https://new.example.com"\n');
+      requests.clear();
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', isNot(contains('changed both here and in Google Play')));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/details')).split(' body=').last;
+      expect(jsonDecode(sent), {'contactWebsite': 'https://new.example.com'});
+    });
+
     test('an empty website or phone removes it; an empty email or language is refused', () async {
       (routes['GET $edits/edit-1/details']!.$2 as Map)['contactWebsite'] = 'https://old.example.com';
       s.write('store/store.yaml', 'schema_version: 1\n');

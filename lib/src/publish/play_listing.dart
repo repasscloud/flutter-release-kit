@@ -214,11 +214,16 @@ String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 /// `<language>/<field>`: what `pull` saw, without copying the text again.
 Map<String, String> metadataSnapshot(PlayMetadata m) => {
       for (final e in m.details.entries)
-        if (detailKeys.containsKey(e.key)) 'details/${e.key}': _hash(e.value),
+        if (detailKeys.containsKey(e.key) && e.value.isNotEmpty) 'details/${e.key}': _hash(e.value),
       for (final l in m.listings.entries)
         for (final f in l.value.entries)
-          if (managedListingFields.contains(f.key)) '${l.key}/${f.key}': _hash(f.value),
+          if (managedListingFields.contains(f.key) && f.value.isNotEmpty) '${l.key}/${f.key}': _hash(f.value),
     };
+
+/// A value's snapshot hash. Empty and absent are the same: "" clears an
+/// optional detail, and Google Play may then leave the field out or send it
+/// empty, so neither may look like a change.
+String? _baseline(String? value) => value == null || value.isEmpty ? null : _hash(value);
 
 /// The next snapshot: a field's baseline moves to Google Play's value only
 /// when store/ and Google Play now agree on it (just pulled, just applied, or
@@ -228,13 +233,9 @@ Map<String, String> metadataSnapshot(PlayMetadata m) => {
 Map<String, String> advanceSnapshot(Map<String, String>? previous, PlayMetadata local, PlayMetadata remote) {
   final next = {...?previous};
   void settle(String key, String? l, String? r) {
-    if (r == null) {
-      // Absent in Google Play: settled when store/ has nothing either (or ""
-      // for a cleared optional detail).
-      if (l == null || l.isEmpty) next.remove(key);
-    } else if (l == r) {
-      next[key] = _hash(r);
-    }
+    final lh = _baseline(l), rh = _baseline(r);
+    if (lh != rh) return; // not settled: keep the earlier baseline
+    rh == null ? next.remove(key) : next[key] = rh;
   }
 
   for (final f in detailKeys.keys) {
@@ -359,9 +360,9 @@ List<MetadataChange> diffMetadata(PlayMetadata local, PlayMetadata remote, {Map<
   MetadataChange change(String scope, String field, String l, String? r) {
     if (snapshot == null) return MetadataChange(scope, field, l, r);
     final seen = snapshot['$scope/$field'];
-    final remoteChanged = seen != (r == null ? null : _hash(r));
+    final remoteChanged = seen != _baseline(r);
     if (!remoteChanged) return MetadataChange(scope, field, l, r);
-    final localEdited = seen != _hash(l);
+    final localEdited = seen != _baseline(l);
     return MetadataChange(scope, field, l, r, since: localEdited ? 'conflict' : 'stale');
   }
 
