@@ -93,3 +93,51 @@ end-to-end tests. Later runs recompile only when a source file changed.
    - Otherwise run `dart pub publish`.
 6. Create a GitHub release from the tag with that version's changelog
    section.
+
+### macOS binary
+
+frk is pure Dart, so it also ships as a standalone macOS binary that needs no
+Dart SDK. `tool/release-macos-binary.sh` builds, signs and notarises it:
+
+```sh
+tool/release-macos-binary.sh --dry-run   # build, sign and check; nothing sent to Apple
+tool/release-macos-binary.sh             # also notarise and check Gatekeeper
+```
+
+It writes `build/macos-binary/frk-<version>-macos-<arch>.zip` and a `.sha256`
+file next to it. The binary is built for the Mac's own CPU (arm64 or x64).
+
+You need:
+
+- a **Developer ID Application** certificate in the login keychain. Pass
+  `--identity` (or set `FRK_SIGN_IDENTITY`) when more than one matches;
+- a notarytool keychain profile, made once with
+  `xcrun notarytool store-credentials <profile>`. The default is
+  `repasscloud-notary`; pass `--notary-profile` (or set `FRK_NOTARY_PROFILE`)
+  for another. The script never reads or prints the credentials.
+
+The steps, if you need to run them by hand:
+
+```sh
+dart compile exe bin/frk.dart -o frk
+codesign --force --timestamp --options runtime \
+  --entitlements tool/macos/frk.entitlements \
+  --sign "Developer ID Application" frk
+codesign --verify --strict --verbose=2 frk
+./frk --version
+ditto -c -k --keepParent frk frk-macos-arm64.zip
+xcrun notarytool submit frk-macos-arm64.zip --keychain-profile repasscloud-notary --wait
+spctl --assess --type install --verbose=4 frk   # source=Notarized Developer ID
+```
+
+Notes:
+
+- `tool/macos/frk.entitlements` grants only
+  `com.apple.security.cs.allow-unsigned-executable-memory`. Notarisation
+  requires the hardened runtime, and under it the Dart AOT runtime is killed
+  at launch (exit 137) without this entitlement. `allow-jit` is not enough.
+- A bare binary or zip can't be stapled, so Gatekeeper checks the
+  notarisation online the first time a quarantined copy runs. Homebrew doesn't
+  quarantine what it installs.
+- `spctl --type execute` rejects any command-line tool as "not an app"; assess
+  it with `--type install`.
