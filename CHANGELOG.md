@@ -100,10 +100,12 @@ All notable changes to this package are documented here. The format follows
   `FRK_ANDROID_KEY_ALIAS` and `FRK_ANDROID_KEY_PASSWORD` can replace the
   settings file.
 
-- `tool/release-macos-binary.sh` builds frk as a standalone macOS binary,
-  signs it with a Developer ID certificate and the hardened runtime, notarises
-  it and checks Gatekeeper accepts it (`--dry-run` stops before notarising).
-  See "macOS binary" in `CONTRIBUTING.md`.
+- `tool/release-macos-binary.sh` builds frk from its own source as a
+  standalone macOS binary and writes `dist/frk-<version>-macos-<arch>/`: the
+  binary, a zip and a laid-out DMG, Developer ID signed with the hardened
+  runtime, notarised (the DMG stapled) and checked with Gatekeeper, plus
+  `SHA256SUMS`. `--dry-run` sends nothing to Apple. See "macOS binary" in
+  `CONTRIBUTING.md`.
 
 ### Changed
 

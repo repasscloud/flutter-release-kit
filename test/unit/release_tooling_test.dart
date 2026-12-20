@@ -19,6 +19,27 @@ void main() {
     });
   });
 
+  group('macOS DMG', () {
+    test('icons sit where the background draws the arrow', () {
+      final background = File('tool/macos/dmg/background.py').readAsStringSync();
+      final settings = File('tool/macos/dmg/settings.py').readAsStringSync();
+      final m = RegExp(r'FRK_X, BIN_X, ICON_Y = (\d+), (\d+), (\d+)').firstMatch(background)!;
+      final (frk, bin, y) = (m[1], m[2], m[3]);
+      expect(settings, contains('icon_locations = {name: ($frk, $y), "bin": ($bin, $y)}'));
+      expect(settings, contains('symlinks = {"bin": "/usr/local/bin"}'));
+    });
+
+    test('pins every DMG tool to an exact version', () {
+      final lines = File('tool/macos/dmg/requirements.txt')
+          .readAsLinesSync()
+          .where((l) => l.trim().isNotEmpty && !l.startsWith('#'));
+      expect(lines, isNotEmpty);
+      for (final l in lines) {
+        expect(l, matches(RegExp(r'^[A-Za-z0-9_.-]+==\d+(\.\d+)*$')), reason: l);
+      }
+    });
+  });
+
   group('release-macos-binary.sh', skip: hasBash ? null : 'needs bash', () {
     test('is valid bash and executable', () {
       expect(Process.runSync('bash', ['-n', script]).exitCode, 0);

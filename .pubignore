@@ -2,6 +2,7 @@
 .dart_tool/
 .packages
 build/
+dist/
 script-*.sh
 
 # Repository-only files (the README links to them on GitHub).
