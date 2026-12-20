@@ -1266,6 +1266,23 @@ void _tests() {
       expect(commits(), 0);
     });
 
+    test('a dropped commit that left the track in a third state is reported as uncertain', () async {
+      // Regression: this was reported as "did not go through: unchanged".
+      handlers['POST $edits/edit-1:commit'] = (req, body) {
+        final production = (tracks[1] as Map)['releases'] as List;
+        (production[0] as Map)['userFraction'] = 0.3;
+        pending = {};
+        return null;
+      };
+      final r = await run(['publish', 'google', 'rollout', '--percent', '50', ...confirm]);
+      expect(r.exitCode, 1, reason: output(r));
+      final all = '${r.stdout}${r.stderr}';
+      expect(all, contains('matches neither its earlier state nor what frk sent'));
+      expect(all, contains('Google Play shows 1.0.1 (inProgress at 30%'));
+      expect(all, isNot(contains('unchanged')));
+      expect(all, contains('Check the track in Play Console'));
+    });
+
     test('halting a halted rollout, or setting the same percentage, changes nothing', () async {
       final production = (tracks[1] as Map)['releases'] as List;
       (production[0] as Map)['status'] = 'halted';

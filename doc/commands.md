@@ -325,8 +325,10 @@ other) and compares it with what it sent: version codes, status and fraction.
 - If it matches: `✓ The <track> track is updated.`
 - If it differs, frk says how and exits 1. It doesn't change the track again,
   so check Play Console first.
-- If the connection drops while committing, the same read says whether the
-  commit went through: confirmed, or "the commit did not go through".
+- If the connection drops while committing, the same read says what
+  happened: confirmed, or "the commit did not go through" when the track is
+  exactly as it was. If it matches neither, frk shows the differences and
+  exits 1, so check Play Console.
 
 Running the same command again is always safe. A promote whose release is
 already on the target, a halt of a halted rollout, a resume of one in

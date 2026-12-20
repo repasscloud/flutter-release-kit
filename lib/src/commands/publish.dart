@@ -582,7 +582,11 @@ Future<int> _changeTrack({
       throw FrkException('run with --yes to change it without being asked (or --dry-run first).');
     }
     edit = await api.insertEdit();
-    final change = plan([for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)]);
+    final tracks = [for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)];
+    final change = plan(tracks);
+    // The track as it was, to tell "unchanged" from "changed differently"
+    // if the commit gets no answer.
+    final before = tracks.where((t) => t.name == change.track).firstOrNull;
     if (change.unchanged != null) {
       info('${change.unchanged!.substring(0, 1).toUpperCase()}${change.unchanged!.substring(1)} Nothing to change.');
       return 0;
@@ -620,9 +624,12 @@ Future<int> _changeTrack({
     // this run's own edit already replaced any other.
     final check = await api.insertEdit();
     final List<String> diffs;
+    final bool unchanged;
     try {
       final now = [for (final t in await api.listTracks(check)) PlayTrack.fromJson(t)];
-      diffs = trackDifferences(now.where((t) => t.name == change.track).firstOrNull, change.releases);
+      final after = now.where((t) => t.name == change.track).firstOrNull;
+      diffs = trackDifferences(after, change.releases);
+      unchanged = trackDifferences(after, [for (final r in before?.releases ?? const <PlayRelease>[]) r.raw]).isEmpty;
     } finally {
       try {
         await api.deleteEdit(check);
@@ -630,13 +637,21 @@ Future<int> _changeTrack({
         // An uncommitted edit expires by itself.
       }
     }
-    if (dropped) {
-      if (diffs.isNotEmpty) {
+    if (dropped && diffs.isNotEmpty) {
+      if (unchanged) {
         throw FrkException('the commit did not go through: the ${change.track} track is unchanged. Running the '
             'same command again is safe: it reads the track first and changes only what is still needed.');
       }
-      committed = true;
+      // Neither as it was nor as asked: frk can't tell what happened.
+      warn('The connection dropped while committing, and the ${change.track} track now matches neither its earlier '
+          'state nor what frk sent:');
+      for (final d in diffs) {
+        info('  $d');
+      }
+      info('Check the track in Play Console before changing it again.');
+      return 1;
     }
+    if (dropped) committed = true;
     if (diffs.isNotEmpty) {
       warn('The ${change.track} track was committed, but Google Play shows it differently from what frk sent:');
       for (final d in diffs) {
