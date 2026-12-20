@@ -427,8 +427,8 @@ class PlayCheck {
 }
 
 /// Checks that [account] can sign in and read [packageName], without changing
-/// anything: it opens an edit, lists its tracks and deletes it uncommitted.
-/// This shows the account can see the app; it does not prove it may release.
+/// anything: it reads the production releases, opening no edit. This shows
+/// the account can see the app; it does not prove it may release.
 Future<List<PlayCheck>> validatePlayAccess(ServiceAccount account, String packageName, ApiClient client,
     {Uri? base}) async {
   final checks = <PlayCheck>[

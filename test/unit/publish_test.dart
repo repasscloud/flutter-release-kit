@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_release_kit/src/publish/api_client.dart';
+import 'package:flutter_release_kit/src/publish/google_play.dart';
 import 'package:flutter_release_kit/src/publish/jwt.dart';
 import 'package:flutter_release_kit/src/publish/redact.dart';
 import 'package:flutter_release_kit/src/shell.dart';
@@ -241,6 +242,41 @@ void main() {
         final jwt = key.jwt({'kid': 'ABC123', 'typ': 'JWT'}, {'iss': 'issuer', 'aud': 'appstoreconnect-v1'});
         expect(base64Url.decode(base64Url.normalize(jwt.split('.')[2])), hasLength(64));
         verify(jwt, run(['pkey', '-in', 'ec.pem', '-pubout']), ec: true);
+      });
+
+      test('PlayAuth reuses the access token until a minute before it expires, then signs in again', () async {
+        run(['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', 'rsa.pem']);
+        final keyFile = File(p.join(dir.path, 'sa.json'))
+          ..writeAsStringSync(jsonEncode({
+            'type': 'service_account',
+            'client_email': 'frk@example.iam.gserviceaccount.com',
+            'private_key': File(p.join(dir.path, 'rsa.pem')).readAsStringSync(),
+            'token_uri': 'https://oauth2.example.test/token',
+          }));
+        if (!Platform.isWindows) Process.runSync('chmod', ['600', keyFile.path]);
+        final account = ServiceAccount.load(keyFile.path, source: 'test');
+
+        final assertions = <Map<String, Object?>>[];
+        final client = ApiClient(
+            client: MockClient((req) async {
+              final assertion = Uri.splitQueryString(req.body)['assertion']!;
+              assertions.add(jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(assertion.split('.')[1]))))
+                  as Map<String, Object?>);
+              return http.Response(jsonEncode({'access_token': 'token-${assertions.length}', 'expires_in': 600}), 200,
+                  headers: {'content-type': 'application/json'});
+            }),
+            sleep: (_) async {});
+        var now = DateTime.utc(2026, 12, 21, 9);
+        final auth = PlayAuth(account, client, clock: () => now);
+
+        expect(await auth.token(), 'token-1');
+        now = now.add(const Duration(minutes: 8, seconds: 59));
+        expect(await auth.token(), 'token-1', reason: 'still more than a minute left of expires_in (600 s)');
+        now = now.add(const Duration(seconds: 1));
+        expect(await auth.token(), 'token-2', reason: 'a minute before expiry it signs in again');
+        expect(assertions, hasLength(2));
+        expect(assertions.last['iat'], now.millisecondsSinceEpoch ~/ 1000, reason: 'a fresh assertion, not a replay');
+        expect(assertions.last['aud'], 'https://oauth2.example.test/token');
       });
     });
   });

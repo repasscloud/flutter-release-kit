@@ -67,6 +67,9 @@ otherwise:
 ```sh
 FRK_LIVE_ASC=1 FRK_LIVE_ASC_TEAM=acme FRK_LIVE_ASC_BUNDLE_ID=com.example.app \
   dart test test/live/app_store_live_test.dart
+
+FRK_LIVE_PLAY=1 FRK_PLAY_SERVICE_ACCOUNT=~/key.json FRK_LIVE_PLAY_PACKAGE=com.example.app \
+  dart test test/live/google_play_live_test.dart
 ```
 
 ## Making a change
