@@ -263,9 +263,11 @@ The first line gives editors completion and validation. Every setting is in the
 **Does frk upload to Google Play or the App Store?** (see [publishing](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/publishing.md))
 Not from `frk build` or `frk release`: they produce verified, signed files and
 never contact a store. Uploading is a separate, opt-in step, `frk publish
-<provider>`, being added in 0.3.0 (Google Play first, then App Store Connect).
-It previews every change with `--dry-run` and asks again before touching
-production. Pushing the release commit and tag stays yours to do.
+<provider>`. Google Play is supported from 0.3.0: upload, promote, staged
+rollout, store listing text and release notes, and a readiness check. App
+Store Connect uploads follow in 0.4.0. Every change can be previewed with
+`--dry-run`, and frk asks again before touching production. Pushing the
+release commit and tag stays yours to do.
 
 **Can I use my existing upload key?**
 Yes. Register it instead of running `frk keys init android`

@@ -6,7 +6,7 @@ const guideUrl = 'https://github.com/repasscloud/flutter-release-kit/blob/main/d
 
 String guidePart(int part) => '$guideUrl (part $part)';
 
-const packageVersion = '0.2.0';
+const packageVersion = '0.3.0';
 
 /// The setup guide for this computer's OS.
 String setupGuideUrl() {
