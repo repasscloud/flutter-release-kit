@@ -1,0 +1,5 @@
+# Installed into build/dmg-venv by tool/release-macos-binary.sh.
+dmgbuild==2.0.0
+ds_store==1.3.4
+mac_alias==2.2.4
+pillow==13.0.0

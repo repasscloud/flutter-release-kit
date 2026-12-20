@@ -93,3 +93,63 @@ end-to-end tests. Later runs recompile only when a source file changed.
    - Otherwise run `dart pub publish`.
 6. Create a GitHub release from the tag with that version's changelog
    section.
+
+### macOS binary
+
+frk is pure Dart, so it also ships as a standalone macOS binary that needs no
+Dart SDK. `tool/release-macos-binary.sh` builds frk from this checkout, signs
+it, has Apple notarise it and checks Gatekeeper accepts it:
+
+```sh
+tool/release-macos-binary.sh --dry-run   # build and sign everything; nothing sent to Apple
+tool/release-macos-binary.sh             # the release: also notarise, staple and check
+```
+
+It writes `dist/frk-<version>-macos-<arch>/`:
+
+| File | What it is |
+| --- | --- |
+| `frk` | The binary: Developer ID signed, hardened runtime, notarised |
+| `frk-<version>-macos-<arch>.zip` | The same binary, alone at the top of the zip (for Homebrew and downloads) |
+| `frk-<version>-macos-<arch>.dmg` | A laid-out window (drag frk to `bin`, which links to `/usr/local/bin`); signed, notarised and stapled |
+| `SHA256SUMS` | Checksums of the three |
+
+The version comes from the new binary's own `frk --version` and must match
+`pubspec.yaml`. The binary is built for the Mac's CPU (arm64 or x64).
+
+You need, once per Mac:
+
+- a **Developer ID Application** certificate in the login keychain. Pass
+  `--identity` (or set `FRK_SIGN_IDENTITY`) when more than one matches;
+- a notarytool keychain profile: `xcrun notarytool store-credentials <profile>`.
+  The default is `repasscloud-notary`; pass `--notary-profile` (or set
+  `FRK_NOTARY_PROFILE`) for another. The script never reads or prints the
+  credentials;
+- Python 3.11 or newer for the DMG tools (`tool/macos/dmg/requirements.txt`,
+  pinned), which are installed into `build/dmg-venv` on first use. Apple's
+  `/usr/bin/python3` is too old: `brew install python`, or point `FRK_PYTHON`
+  at one. The script checks this before it builds anything.
+
+What it does, in order: `dart compile exe`; `codesign --options runtime
+--timestamp` with `tool/macos/frk.entitlements`; checks the signature and runs
+the binary; zips it; builds the DMG with dmgbuild (`tool/macos/dmg/`) and
+signs it; `notarytool submit --wait`; `stapler staple`; `spctl` on the DMG and
+on a quarantined copy of the zipped binary; mounts the DMG and runs frk from
+it; writes `SHA256SUMS`.
+
+Notes:
+
+- `tool/macos/frk.entitlements` grants only
+  `com.apple.security.cs.allow-unsigned-executable-memory`. Notarisation
+  requires the hardened runtime, and under it the Dart AOT runtime is killed
+  at launch (exit 137) without this entitlement. `allow-jit` is not enough.
+- One notarisation covers all three files: Apple's ticket is for the binary's
+  code hash, and the DMG holds the same binary as the zip.
+- Only the DMG can be stapled. Gatekeeper checks the binary and the zip online
+  the first time a quarantined copy runs. Homebrew doesn't quarantine what it
+  installs.
+- `spctl --type execute` rejects any command-line tool as "not an app"; assess
+  it with `--type install`.
+- To change the DMG's look, edit `tool/macos/dmg/background.py` and
+  `settings.py` together (icon positions must match), then check with
+  `--dry-run`.
