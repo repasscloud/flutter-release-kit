@@ -1710,6 +1710,76 @@ tasks:
       expect('${r.stderr}', contains('status must be done or not_applicable'));
     });
 
+    test('an explicit false, an empty or a misspelt answer is refused, never read as not applicable', () {
+      for (final bad in [
+        '  ads: false',
+        '  ads: {status: false, matrix: 1}',
+        '  ads: {status: no, matrix: 1}',
+        '  ads: {status: done}',
+        '  ads: {status: done, matrix: 1, answered: yes}',
+      ]) {
+        s.write('store/google/answers.yaml', 'schema_version: 1\ntasks:\n$bad\n');
+        final r = s.frk(['publish', 'google', 'check']);
+        expect(r.exitCode, isNot(0), reason: bad);
+        expect('${r.stderr}', contains('tasks.ads'), reason: bad);
+      }
+      s.write('store/google/answers.yaml', 'schema_version: 1\ntasks:\n  ads: {status: false, matrix: 1}\n');
+      expect('${s.frk(['publish', 'google', 'check']).stderr}', contains('true/false is not a status'));
+    });
+
+    test('an answers file from a newer frk is refused rather than misread', () {
+      s.write('store/google/answers.yaml', 'schema_version: 2\ntasks: {}\n');
+      final r = s.frk(['publish', 'google', 'check']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('written by a newer frk'));
+    });
+
+    test('a recorded privacy policy URL is checked locally and marked validated; others are attested', () {
+      s.write('store/google/answers.yaml', '''
+schema_version: 1
+tasks:
+  privacy_policy: {status: done, matrix: 1, value: "https://example.com/privacy"}
+  ads: {status: done, matrix: 1, note: "no ads"}
+''');
+      final doc = check();
+      expect(item(doc, 'privacy_policy'), containsPair('source', 'validated'));
+      expect('${item(doc, 'privacy_policy')['message']}', contains('value checked by frk'));
+      expect(item(doc, 'ads'), containsPair('source', 'attested'));
+      expect(item(doc, 'content_rating').containsKey('source'), isFalse, reason: 'nothing recorded');
+
+      for (final bad in [
+        '  privacy_policy: {status: done, matrix: 1, value: "http://example.com"}',
+        '  ads: {status: done, matrix: 1, value: "https://example.com"}',
+        // Regression: these passed a pattern check, but have no host or a bad port.
+        '  privacy_policy: {status: done, matrix: 1, value: "https://?redirect=example.com"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://example.com:abc/privacy"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://user@example.com/privacy"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://example/privacy"}',
+      ]) {
+        s.write('store/google/answers.yaml', 'schema_version: 1\ntasks:\n$bad\n');
+        expect(s.frk(['publish', 'google', 'check']).exitCode, isNot(0), reason: bad);
+      }
+    });
+
+    test('each task says what the API supports, its scope and when it applies', () {
+      final doc = check();
+      expect(doc['matrix_checked'], isNotNull);
+      final dataSafety = item(doc, 'data_safety');
+      expect(dataSafety['api_access'], 'write-only');
+      expect(dataSafety['api_reference'],
+          'https://developers.google.com/android-publisher/api-ref/rest/v3/applications/dataSafety');
+      expect(item(doc, 'pricing_distribution')['api_access'], 'read-only');
+      expect(item(doc, 'ads')['api_access'], 'none');
+      expect(item(doc, 'ads').containsKey('api_method'), isFalse, reason: 'no method is ever invented');
+      expect(item(doc, 'permissions')['scope'], contains('each release'));
+
+      // A conditional task still counts until recorded, and says when it applies.
+      final news = item(doc, 'news_app');
+      expect(news['status'], 'outstanding');
+      expect('${news['message']}', contains('(only if the app publishes news'));
+      expect(news['applies_when'], isNotNull);
+    });
+
     test('the release input needs the recorded bundle present and unchanged', () {
       final bytes = utf8.encode('bundle bytes');
       s.write(

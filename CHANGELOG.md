@@ -109,6 +109,13 @@ All notable changes to this package are documented here. The format follows
   `store/google/answers.yaml`, and marks records made against an older
   capability matrix as stale. frk never answers declarations. The versioned
   matrix, linked to Google's API reference, is `doc/play-capabilities.md`.
+  For each task it gives the official API method (if any) and whether it can
+  read or write, the scope, when the task applies and where it is in Play
+  Console. `check --json` reports the same fields. Each recorded answer shows
+  whether it is attested by you or validated locally (a privacy policy URL in
+  `value`); no task can be API-confirmed today. An explicit `false`, an
+  unknown setting or an `answers.yaml` from a newer frk is refused, never
+  guessed at.
 - `frk publish google tracks` shows the releases on each Google Play track
   (name, version codes, and state such as in review or published), read-only
   and without opening an edit.

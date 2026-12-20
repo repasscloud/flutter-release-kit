@@ -34,26 +34,41 @@ listings, so these commands say when they open a temporary edit.
 
 ## What stays in Play Console
 
-For these, the API documents no method at all, or none that can read the
-answer back. They are in Play Console under **App content** unless noted.
-Play Console's menus move, so search for the section name.
+For these tasks, the API documents no method at all, or none that can read
+the answer back. Each entry gives:
 
-| Task (`answers.yaml` key) | Where | Why it is manual |
-| --- | --- | --- |
-| Privacy policy URL (`privacy_policy`) | App content → Privacy policy | no field in AppDetails or Listing |
-| App access (`app_access`) | App content → App access | no API |
-| Ads (`ads`) | App content → Ads | no API |
-| Content rating, IARC (`content_rating`) | App content → Content rating | no API |
-| Target audience and content (`target_audience`) | App content → Target audience and content | no API |
-| Data safety (`data_safety`) | App content → Data safety | write-only CSV API, not used by frk yet |
-| News apps (`news_app`) | App content → News apps | no API |
-| Health apps (`health_apps`) | App content → Health apps | no API |
-| Financial features (`financial_features`) | App content → Financial features | no API |
-| Government apps (`government_apps`) | App content → Government apps | no API |
-| Sensitive permissions (`permissions`) | App content → Sensitive permissions | no API |
-| Category and tags (`category`) | Store settings | no API |
-| Price and countries (`pricing_distribution`) | App pricing; the production track's countries/regions | no API for price; countries read-only |
-| First upload of a new app | Play Console | the API works only for apps that already exist |
+- **API**: the official method, if any, and what it supports: none,
+  write-only (can send, can't read back, so frk can't confirm it) or
+  read-only. Every frk call uses the same OAuth scope (`androidpublisher`);
+  the service account also needs the Play Console permission that page
+  requires.
+- **Scope**: what the answer belongs to.
+- **Applies**: when the task applies. Otherwise, check it in Play Console and
+  record `not_applicable`.
+- **Where**: the Play Console path. Play Console has no stable public deep
+  links for these pages (its URLs carry your developer and app numbers, which
+  the API doesn't give), and its menus move, so search for the last part.
+
+`frk publish google check --json` reports the same fields for each task
+(`api_access`, `api_method`, `api_reference`, `scope`, `applies_when`,
+`console_path`, `why_manual`).
+
+| Task (`answers.yaml` key) | API | Scope | Applies | Where |
+| --- | --- | --- | --- | --- |
+| Privacy policy URL (`privacy_policy`) | none (not a field of AppDetails or Listing) | app | every app | Policy and programs → App content → Privacy policy |
+| App access (`app_access`) | none | app | every app; give sign-in details if any part needs an account | … → App content → App access |
+| Ads (`ads`) | none | app | every app | … → App content → Ads |
+| Content rating, IARC (`content_rating`) | none; the rating comes from the questionnaire, per country | app | every app | … → App content → Content rating |
+| Target audience and content (`target_audience`) | none | app | every app | … → App content → Target audience and content |
+| Data safety (`data_safety`) | [`applications.dataSafety`](https://developers.google.com/android-publisher/api-ref/rest/v3/applications/dataSafety): **write-only** (CSV); frk doesn't send it yet | app | every app | … → App content → Data safety |
+| News apps (`news_app`) | none | app | the app publishes news | … → App content → News apps |
+| Health apps (`health_apps`) | none | app | the app has health features | … → App content → Health apps |
+| Financial features (`financial_features`) | none | app | every app, even "no financial features" | … → App content → Financial features |
+| Government apps (`government_apps`) | none | app | the app is made by or for a government | … → App content → Government apps |
+| Sensitive permissions (`permissions`) | none | each release that adds one | the bundle requests a sensitive permission (background location, SMS, call log, all files, …) | … → App content → Sensitive permissions |
+| Category and tags (`category`) | none | app | every app | Grow users → Store presence → Store settings |
+| Price and countries (`pricing_distribution`) | price: none; countries: [`edits.countryavailability.get`](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.countryavailability/get), **read-only**, not used by frk yet | price: app; countries: each track | every app | Monetise with Play → App pricing; each track's Countries/regions |
+| First upload of a new app | none: the API works only for apps that already exist | app | new apps | Play Console |
 
 ## Recording what you've done
 
@@ -64,8 +79,8 @@ treats each task as outstanding until you record it yourself:
 # store/google/answers.yaml: your own record; frk does not send it anywhere.
 schema_version: 1
 tasks:
-  privacy_policy: {status: done, matrix: 1}
-  content_rating: {status: done, matrix: 1}
+  privacy_policy: {status: done, matrix: 1, value: "https://example.com/privacy"}
+  content_rating: {status: done, matrix: 1, note: "rated PEGI 3, 2026-12-01"}
   news_app: {status: not_applicable, matrix: 1}
 ```
 
@@ -74,7 +89,25 @@ tasks:
 - `matrix` is the matrix version you checked against. When Google changes
   these requirements, this document and frk move to a new version. Records
   made against an older version are then **stale** and must be checked again.
+- `value` is allowed only where frk can check it (today, the privacy policy
+  URL, which must be an `https://` address). `note` is free text for you.
 - frk never fills in a declaration or answers a questionnaire for you.
+
+### Where an answer's status comes from
+
+`check` shows this for each recorded task (`source` in `--json`):
+
+- **attested**: you recorded it; frk can't check it. This covers most tasks.
+- **validated**: you recorded a value and frk checked it locally (the privacy
+  policy URL). Play Console may still hold something else.
+- **API-confirmed**: Google's API confirmed it. No Play Console task supports
+  this today, so frk never reports it. Data safety is write-only and the
+  countries are read-only, and frk uses neither yet.
+
+Answers are read strictly. An explicit `false`, `yes`, a missing `matrix`
+or an unknown setting is refused, not read as `not_applicable`. An
+`answers.yaml` written by a newer frk (a higher `schema_version`) is refused
+rather than misread.
 
 ## Keeping this current
 
