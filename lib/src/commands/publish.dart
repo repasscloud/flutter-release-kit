@@ -1159,6 +1159,19 @@ class PlayCheckItem {
       };
 }
 
+/// Whether [text] parses as an https: address with a real host name (a
+/// dot, no spaces), a valid port if any, and no user name or password.
+bool isPublicHttpsUrl(String text) {
+  if (text.trim() != text || text.contains(RegExp(r'\s'))) return false;
+  final uri = Uri.tryParse(text);
+  if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) return false;
+  final host = uri.host;
+  if (host.isEmpty || !host.contains('.') || host.startsWith('.') || host.endsWith('.')) return false;
+  if (!RegExp(r'^[a-z0-9.-]+$').hasMatch(host)) return false;
+  // Uri keeps a port it can't read as 0; an explicit :0 is no use either.
+  return !uri.hasPort || (uri.port > 0 && uri.port < 65536);
+}
+
 /// A recorded answer from store/google/answers.yaml.
 typedef PlayAnswer = ({String status, int matrix, String source, String? value});
 
@@ -1215,7 +1228,7 @@ Map<String, PlayAnswer> _readAnswers(String path, List<String> warnings) {
     var source = 'attested';
     if (value != null) {
       if (task.value == null) throw FrkException('$path: tasks.$id takes no value; frk could not check it.');
-      if (value is! String || !RegExp(r'^https://[^\s/]+\.[^\s]+$').hasMatch(value)) {
+      if (value is! String || !isPublicHttpsUrl(value)) {
         throw FrkException(
             '$path: tasks.$id value must be an https:// address (got ${value is String ? value : value.runtimeType}).');
       }

@@ -1750,6 +1750,11 @@ tasks:
       for (final bad in [
         '  privacy_policy: {status: done, matrix: 1, value: "http://example.com"}',
         '  ads: {status: done, matrix: 1, value: "https://example.com"}',
+        // Regression: these passed a pattern check, but have no host or a bad port.
+        '  privacy_policy: {status: done, matrix: 1, value: "https://?redirect=example.com"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://example.com:abc/privacy"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://user@example.com/privacy"}',
+        '  privacy_policy: {status: done, matrix: 1, value: "https://example/privacy"}',
       ]) {
         s.write('store/google/answers.yaml', 'schema_version: 1\ntasks:\n$bad\n');
         expect(s.frk(['publish', 'google', 'check']).exitCode, isNot(0), reason: bad);
