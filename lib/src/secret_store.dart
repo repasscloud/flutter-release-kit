@@ -13,7 +13,10 @@ import 'shell.dart';
 ///   Items made with `security add-generic-password -a "$USER" -s <name>`
 ///   work as they are.
 /// - `secret-service`: the Linux Secret Service (GNOME Keyring, KWallet) via
-///   `secret-tool`, with attributes `service=<name>` and `account=<user>`.
+///   `secret-tool`. frk stores items with attributes `application=frk`,
+///   `service=<name>` and `account=<user>`, labelled `frk: <name>`. Reads and
+///   deletes match on `service` and `account` only, so items saved by frk 0.2
+///   (without `application`) or by hand still work.
 /// - `wincred`: Windows Credential Manager (planned for 0.5.0; see #75).
 /// - `env`: an environment variable, for CI.
 /// - `file`: the whole content of a private (600) file, without a final line
@@ -119,8 +122,15 @@ class SecretStore {
         return _chomp('${r.stdout}');
       case SecretBackend.secretService:
         final r = capture('secret-tool', ['lookup', 'service', ref.name, 'account', ref.effectiveAccount]);
-        _requireTool(r, 'secret-tool', hint: 'install libsecret-tools (Debian/Ubuntu) or libsecret (Fedora)');
-        if (r.exitCode != 0) return null;
+        _requireTool(r, 'secret-tool', hint: _secretToolInstall);
+        // secret-tool exits 1 quietly when nothing matches. Anything on
+        // stderr means the Secret Service itself failed: not running (SSH,
+        // CI, a container), or a locked keyring whose prompt was dismissed.
+        if (r.exitCode != 0) {
+          final detail = '${r.stderr}'.trim();
+          if (detail.isNotEmpty) throw FrkException(_secretServiceUnavailable(ref, detail));
+          return null;
+        }
         final value = '${r.stdout}';
         return value.isEmpty ? null : value;
       case SecretBackend.wincred:
@@ -161,10 +171,17 @@ class SecretStore {
             what: 'could not save ${ref.name} in the keychain');
       case SecretBackend.secretService:
         if (value.contains('\n')) throw FrkException('a secret cannot contain a line break.');
-        await _runWithStdin('secret-tool',
-            ['store', '--label=frk: ${ref.name}', 'service', ref.name, 'account', ref.effectiveAccount], value,
+        await _runWithStdin(
+            'secret-tool',
+            [
+              'store', '--label=frk: ${ref.name}', //
+              'application', 'frk', 'service', ref.name, 'account', ref.effectiveAccount,
+            ],
+            value,
             what: 'could not save ${ref.name} with secret-tool',
-            hint: 'install libsecret-tools (Debian/Ubuntu) or libsecret (Fedora), and unlock the keyring');
+            hint: 'install $_secretToolInstall. If it is installed, the keyring may be locked or there is no '
+                'Secret Service in this session (SSH, CI, a container): unlock it, or use a file: or env: '
+                'reference instead (doc/setup/linux.md)');
       case SecretBackend.wincred:
         throw FrkException(_wincredUnsupported);
     }
@@ -198,6 +215,8 @@ class SecretStore {
         if (!exists(ref)) return false;
         final r = capture('secret-tool', ['clear', 'service', ref.name, 'account', ref.effectiveAccount]);
         _requireTool(r, 'secret-tool');
+        final detail = '${r.stderr}'.trim();
+        if (r.exitCode != 0 && detail.isNotEmpty) throw FrkException(_secretServiceUnavailable(ref, detail));
         return r.exitCode == 0;
       case SecretBackend.wincred:
         throw FrkException(_wincredUnsupported);
@@ -210,6 +229,47 @@ class SecretStore {
         SecretBackend.file => 'the secret file ${expandHome(ref.name)} does not exist.',
         _ => '$ref is not stored. Save it with: frk secrets set $ref',
       };
+}
+
+const _secretToolInstall = 'libsecret-tools (Debian/Ubuntu) or libsecret (Fedora)';
+
+String _secretServiceUnavailable(SecretRef ref, String detail) =>
+    'the Secret Service could not be used for $ref: ${detail.split('\n').first}\n'
+    'There may be no Secret Service in this session (SSH, CI, a container), or the keyring is locked. Unlock it '
+    '(log in to the desktop, or run gnome-keyring-daemon --unlock), or use a file: or env: reference instead '
+    '(doc/setup/linux.md).';
+
+/// Which secret store this computer can use, for `frk doctor`. Reads
+/// nothing secret: on Linux it looks up an item that never exists, which
+/// only shows whether the Secret Service answers.
+({bool ok, String message}) nativeBackendStatus() {
+  if (Platform.isMacOS) {
+    return which('security') == null
+        ? (ok: false, message: 'secret store: the macOS keychain, but `security` is not on PATH')
+        : (ok: true, message: 'secret store: macOS keychain (keychain:)');
+  }
+  if (Platform.isWindows) {
+    return (
+      ok: true,
+      message: 'secret store: env: and file: references (Windows Credential Manager is planned for 0.5.0)'
+    );
+  }
+  if (which('secret-tool') == null) {
+    return (
+      ok: false,
+      message: 'secret store: secret-tool not found, so secret-service: references will not work. '
+          'Install $_secretToolInstall, or use file: or env: references'
+    );
+  }
+  final r = capture('secret-tool', ['lookup', 'application', 'frk', 'service', 'frk-doctor-probe']);
+  final detail = '${r.stderr}'.trim();
+  return r.exitCode == 0 || detail.isEmpty
+      ? (ok: true, message: 'secret store: Secret Service via secret-tool (secret-service:)')
+      : (
+          ok: false,
+          message: 'secret store: the Secret Service is not available here (${detail.split('\n').first}). '
+              'Use file: or env: references, or unlock the keyring (doc/setup/linux.md)'
+        );
 }
 
 const _wincredUnsupported = 'the Windows Credential Manager backend (wincred:) is planned for frk 0.5.0 '

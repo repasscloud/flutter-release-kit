@@ -142,23 +142,99 @@ esac
     });
   });
 
-  group('secret-service backend with a fake secret-tool', skip: Platform.isLinux ? null : 'Linux only', () {
-    test('store reads the value on stdin; lookup returns it', () async {
-      final s = Sandbox()..webApp(releaseYaml: _androidYaml);
+  group('secret-service backend with a fake secret-tool', skip: Platform.isWindows ? 'not on Windows' : null, () {
+    late Sandbox s;
+    late Directory items;
+
+    // Matches items by attribute subset, as libsecret does. FAKE_SS=down
+    // answers like a session with no Secret Service.
+    setUp(() {
+      s = Sandbox()..webApp(releaseYaml: _androidYaml);
+      items = Directory(p.join(s.root, 'ss-items'))..createSync();
       s.fakeTool('secret-tool', '''
 echo "args: \$*" >> "${s.callLog}"
-case "\$1" in
-  store) cat > "${s.root}/st" ;;
-  lookup) [ -f "${s.root}/st" ] && cat "${s.root}/st" || exit 1 ;;
+if [ "\$FAKE_SS" = down ]; then
+  echo 'secret-tool: Cannot autolaunch D-Bus without X11 \$DISPLAY' >&2; exit 1
+fi
+cmd=\$1; shift
+[ "\$cmd" = store ] && shift
+want=" "
+while [ \$# -ge 2 ]; do want="\$want\$1=\$2 "; shift 2; done
+match() { for kv in \$want; do case "\$(head -n 1 "\$1")" in *" \$kv "*) ;; *) return 1 ;; esac; done; }
+case "\$cmd" in
+  store) f="${items.path}/\$(date +%s%N)"; printf '%s\\n' "\$want" > "\$f"; cat >> "\$f" ;;
+  lookup) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && { tail -n +2 "\$f"; exit 0; }; done; exit 1 ;;
+  clear) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && rm "\$f"; done ;;
 esac
 ''');
-      final process =
-          await s.startFrk(['secrets', 'set', 'secret-service:frk:demo', '--stdin'], env: {'USER': 'alice'});
+    });
+
+    Future<int> set(String ref, String value) async {
+      final process = await s.startFrk(['secrets', 'set', ref, '--stdin'], env: {'USER': 'alice'});
+      process.stdin.write(value);
+      await process.stdin.close();
+      return process.exitCode;
+    }
+
+    test('store tags the item application=frk and reads the value on stdin; lookup returns it', () async {
+      expect(await set('secret-service:frk:demo', 'hunter2-long'), 0);
+      expect(s.calls().join('\n'), isNot(contains('hunter2')));
+      expect(s.calls().last, 'args: store --label=frk: frk:demo application frk service frk:demo account alice');
+      final item = items.listSync().single as File;
+      expect(item.readAsLinesSync().first, contains('application=frk'));
+      expect(s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'}).exitCode, 0);
+      expect(s.calls().last, 'args: lookup service frk:demo account alice',
+          reason: 'reads match service and account only');
+    });
+
+    test('an item saved the old way (no application attribute) still reads and deletes', () async {
+      File(p.join(items.path, 'old')).writeAsStringSync(' service=frk:demo account=alice \nold-value-123');
+      var r = s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'});
+      expect(r.exitCode, 0, reason: output(r));
+      r = s.frk(['secrets', 'delete', 'secret-service:frk:demo', '--yes'], env: {'USER': 'alice'});
+      expect(r.exitCode, 0, reason: output(r));
+      expect(items.listSync(), isEmpty);
+    });
+
+    test('a missing secret and a missing or locked keyring are told apart', () async {
+      var r = s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'});
+      expect(r.exitCode, isNot(0));
+      expect('${r.stdout}${r.stderr}', isNot(contains('Secret Service could not be used')));
+
+      for (final args in [
+        ['secrets', 'exists', 'secret-service:frk:demo'],
+        ['secrets', 'delete', 'secret-service:frk:demo', '--yes'],
+      ]) {
+        r = s.frk(args, env: {'USER': 'alice', 'FAKE_SS': 'down'});
+        expect(r.exitCode, isNot(0), reason: '$args');
+        expect('${r.stderr}', contains('the Secret Service could not be used for secret-service:frk:demo'),
+            reason: output(r));
+        expect('${r.stderr}', contains('Cannot autolaunch D-Bus'));
+        expect('${r.stderr}', contains('use a file: or env: reference'));
+        expect('${r.stderr}', isNot(contains('is not stored')));
+      }
+
+      final process = await s.startFrk(['secrets', 'set', 'secret-service:frk:demo', '--stdin'],
+          env: {'USER': 'alice', 'FAKE_SS': 'down'});
       process.stdin.write('hunter2-long');
       await process.stdin.close();
-      expect(await process.exitCode, 0);
-      expect(s.calls().join('\n'), isNot(contains('hunter2')));
-      expect(s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice'}).exitCode, 0);
+      final err = await process.stderr.transform(utf8.decoder).join();
+      expect(await process.exitCode, isNot(0));
+      expect(err, contains('keyring may be locked'));
+      expect(err, isNot(contains('hunter2')));
+    });
+
+    test('doctor reports the active secret store', () {
+      var out = '${s.frk(['doctor']).stdout}';
+      if (Platform.isMacOS) {
+        expect(out, contains('secret store: macOS keychain'));
+        return;
+      }
+      expect(out, contains('secret store: Secret Service via secret-tool'));
+      expect(s.calls().last, 'args: lookup application frk service frk-doctor-probe');
+      out = '${s.frk(['doctor'], env: {'FAKE_SS': 'down'}).stdout}';
+      expect(out, contains('the Secret Service is not available here (secret-tool: Cannot autolaunch D-Bus'));
+      expect(out, contains('Use file: or env: references'));
     });
   });
 
