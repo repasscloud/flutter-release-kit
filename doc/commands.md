@@ -236,28 +236,43 @@ release tag) to a Google Play track. In order:
 
 1. `frk verify` must pass (checksums, signature, application ID); a release
    that fails is never sent.
-2. `--dry-run` shows the plan without opening an edit: the track, the
-   release, what is on the track now, and a refusal if the version code is
-   already on Play. A new edit would invalidate one open elsewhere, so
-   nothing else is read.
-3. A real run refuses straight away if it can't be confirmed (no terminal,
-   and no `--yes` or `--confirm-production`). Otherwise it opens an edit and
-   reads the tracks: a version code already on Play is refused, and the plan
-   lists which existing releases are kept or replaced.
-4. Confirmation: `--yes`, or a y/N question. **The production track needs
+2. A real run refuses straight away if it can't be confirmed (no terminal,
+   and no `--yes` or `--confirm-production`).
+3. The tracks are read without opening an edit (a new edit would invalidate
+   one open elsewhere). If the version code is already on the target track,
+   an earlier run got there: frk says so and exits 0, sending nothing. On any
+   other track it is refused (bump the build number). `--dry-run` stops here
+   and shows the plan: the track, the release and what is on the track now.
+4. frk opens an edit and reads the tracks in it, and the plan lists which
+   existing releases are kept or replaced.
+5. Confirmation: `--yes`, or a y/N question. **The production track needs
    more**: type the application ID, or pass `--confirm-production
    <application-id>` (on CI). `--yes` alone never changes production. This
    includes form-factor production tracks such as `wear:production`. A track
    that doesn't exist in Play Console is refused before anything is uploaded;
    create custom tracks there.
-5. The bundle is uploaded. If the SHA-256 or version code Google reports differs
-   from the release record, the edit is discarded.
-6. The track is updated and the edit committed. A completed release replaces
+6. The bundle is uploaded with Google's resumable protocol, in 8 MiB pieces.
+   After a failed piece, frk asks Google how much arrived and carries on from
+   there (up to five times) rather than starting again. If the SHA-256 or
+   version code Google reports differs from the release record, the edit is
+   discarded.
+7. The track is updated and the edit committed. A completed release replaces
    the track's releases. A staged rollout (`--rollout 10` for 10%) or a draft
    (`--draft`) keeps the completed release users already have.
 
 If anything fails before the commit, the edit is discarded and nothing in Play
-Console changes. `--release-notes` takes a text file of up to 500 characters in
+Console changes. If the edit expired or was replaced on the way (another
+upload, or Play Console, opened its own), frk opens a new one once and carries
+on without asking again, unless the track changed in the meantime. If the
+connection drops while committing, frk reads the track to see whether the
+commit went through, and says which.
+
+Each real run keeps a record in `dist/vX.Y.Z/publish/google-play-upload-<time>.json`:
+the track, version code, SHA-256 and each step reached (uploading, uploaded,
+committing, committed, or failed/interrupted with the reason). It holds no
+tokens, keys, host names or absolute paths, and `frk verify` ignores it. A
+later run reads it to explain what happened to an interrupted upload, and
+running the same command again is always safe. `--release-notes` takes a text file of up to 500 characters in
 `--language`. Use `--changes-not-sent-for-review` only when Play Console says
 changes can't be sent for review automatically.
 

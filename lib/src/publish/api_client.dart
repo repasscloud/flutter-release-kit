@@ -78,7 +78,8 @@ class ApiClient {
 
   void close() => _client.close();
 
-  /// Sends a request and returns a 2xx response, or throws [ApiException].
+  /// Sends a request and returns a 2xx response (or one whose status is in
+  /// [accept], such as a resumable upload's 308), or throws [ApiException].
   Future<ApiResponse> send(
     String method,
     Uri url, {
@@ -87,6 +88,7 @@ class ApiClient {
     Object? body,
     bool idempotent = true,
     Duration? timeout,
+    Set<int> accept = const {},
   }) async {
     final bytes = switch (body) {
       null => null,
@@ -101,12 +103,16 @@ class ApiClient {
     };
     for (var attempt = 1;; attempt++) {
       final request = http.Request(method, url)..headers.addAll(allHeaders);
+      // A 3xx the caller handles (308 Resume Incomplete) is not a redirect.
+      if (accept.isNotEmpty) request.followRedirects = false;
       if (bytes != null) request.bodyBytes = bytes;
       try {
         final streamed = await _client.send(request).timeout(timeout ?? this.timeout);
         final responseBytes = await streamed.stream.toBytes().timeout(timeout ?? this.timeout);
         final response = ApiResponse(streamed.statusCode, streamed.headers, responseBytes);
-        if (response.statusCode >= 200 && response.statusCode < 300) return response;
+        if ((response.statusCode >= 200 && response.statusCode < 300) || accept.contains(response.statusCode)) {
+          return response;
+        }
         final retryable = _retryStatuses.contains(response.statusCode) && (idempotent || response.statusCode == 429);
         if (retryable && attempt < maxAttempts) {
           await _sleep(_delay(attempt, response.headers['retry-after']));

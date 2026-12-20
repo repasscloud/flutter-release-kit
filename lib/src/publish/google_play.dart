@@ -162,6 +162,13 @@ class PlayAuth {
       };
 }
 
+/// The piece size for resumable bundle uploads: 8 MiB (a multiple of the
+/// 256 KiB Google requires). `FRK_PLAY_UPLOAD_CHUNK_BYTES` changes it in tests.
+int playUploadChunkSize() {
+  final override = int.tryParse(Platform.environment['FRK_PLAY_UPLOAD_CHUNK_BYTES'] ?? '');
+  return override != null && override > 0 ? override : 8 * 1024 * 1024;
+}
+
 /// A thin Android Publisher API client for one app.
 class PlayApi {
   PlayApi(this.auth, this.packageName, {Uri? base}) : base = base ?? playApiBase();
@@ -213,29 +220,101 @@ class PlayApi {
     return [for (final t in (doc['tracks'] as List?) ?? const []) (t as Map).cast<String, Object?>()];
   }
 
-  /// Uploads an Android App Bundle into [editId]. Returns its version code
-  /// and the SHA-256 Google computed.
-  Future<({int versionCode, String? sha256})> uploadBundle(String editId, List<int> bytes) async {
-    final token = await auth.token();
+  /// Uploads an Android App Bundle into [editId] with Google's resumable
+  /// protocol, in [chunkSize] pieces. A piece that fails is not blindly sent
+  /// again: frk asks Google how much arrived and carries on from there, up to
+  /// [maxRecoveries] times. Returns the bundle's version code and the SHA-256
+  /// Google computed.
+  ///
+  /// The upload session URL Google returns must be on the API's own host, so
+  /// the token is never sent anywhere else.
+  Future<({int versionCode, String? sha256})> uploadBundle(String editId, List<int> bytes,
+      {int? chunkSize, int maxRecoveries = 5, void Function(int sent, int total)? progress}) async {
+    final size = chunkSize ?? playUploadChunkSize();
+    final total = bytes.length;
+    Future<Map<String, String>> auth() async => {'Authorization': 'Bearer ${await this.auth.token()}'};
     try {
-      final r = await auth.client.send(
-        'POST',
-        _uploadUrl('edits/${Uri.encodeComponent(editId)}/bundles').replace(queryParameters: {'uploadType': 'media'}),
-        what: 'uploading the app bundle',
-        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/octet-stream'},
-        body: bytes,
-        idempotent: false,
-        timeout: const Duration(minutes: 30),
-      );
-      final doc = r.json;
-      final code = doc['versionCode'];
+      final start = await this.auth.client.send(
+            'POST',
+            _uploadUrl('edits/${Uri.encodeComponent(editId)}/bundles')
+                .replace(queryParameters: {'uploadType': 'resumable'}),
+            what: 'starting the app bundle upload',
+            headers: {
+              ...await auth(),
+              'X-Upload-Content-Type': 'application/octet-stream',
+              'X-Upload-Content-Length': '$total',
+            },
+            body: const <int>[],
+            idempotent: false,
+          );
+      final location = start.headers['location'];
+      final session = location == null ? null : Uri.tryParse(location);
+      if (session == null) throw ApiException('Google Play did not return an upload session for the bundle.');
+      if (session.scheme != base.scheme || session.host != _uploadHost || session.port != base.port) {
+        throw ApiException('Google Play returned an upload session on another address; frk did not use it.');
+      }
+
+      Map<String, Object?>? finish(ApiResponse r) => r.statusCode == 308 ? null : r.json;
+      int received(ApiResponse r) {
+        // "Range: bytes=0-N" is what Google has; no header means nothing yet.
+        final m = RegExp(r'bytes=0-(\d+)').firstMatch(r.headers['range'] ?? '');
+        return m == null ? 0 : int.parse(m[1]!) + 1;
+      }
+
+      var offset = 0;
+      var recoveries = 0;
+      Map<String, Object?>? done;
+      while (done == null) {
+        final end = offset + size < total ? offset + size : total;
+        try {
+          final r = await this.auth.client.send(
+                'PUT',
+                session,
+                what: 'uploading the app bundle',
+                headers: {
+                  ...await auth(),
+                  'Content-Type': 'application/octet-stream',
+                  'Content-Range': total == 0 ? 'bytes */0' : 'bytes $offset-${end - 1}/$total',
+                },
+                body: bytes.sublist(offset, end),
+                idempotent: false,
+                accept: const {308},
+                timeout: const Duration(minutes: 10),
+              );
+          done = finish(r);
+          if (done == null) {
+            offset = received(r);
+            progress?.call(offset, total);
+          }
+        } on ApiException catch (e) {
+          // 4xx other than 408/429 means the session is gone or the bundle
+          // was refused: asking again won't help.
+          final status = e.statusCode;
+          final transient = status == null || status == 408 || status == 429 || status >= 500;
+          if (!transient || recoveries >= maxRecoveries) rethrow;
+          recoveries++;
+          final r = await this.auth.client.send(
+            'PUT',
+            session,
+            what: 'asking Google Play how much of the bundle arrived',
+            headers: {...await auth(), 'Content-Range': 'bytes */$total'},
+            body: const <int>[],
+            accept: const {308},
+          );
+          done = finish(r);
+          if (done == null) offset = received(r);
+        }
+      }
+      final code = done['versionCode'];
       if (code is! num) throw ApiException('Google Play returned no version code for the bundle.');
-      return (versionCode: code.toInt(), sha256: (doc['sha256'] as String?)?.toLowerCase());
+      return (versionCode: code.toInt(), sha256: (done['sha256'] as String?)?.toLowerCase());
     } on ApiException catch (e) {
-      throw ApiException('${e.message}\n${playHint(e, packageName, auth.account.clientEmail)}',
+      throw ApiException('${e.message}\n${playHint(e, packageName, this.auth.account.clientEmail)}',
           statusCode: e.statusCode, reason: e.reason);
     }
   }
+
+  String get _uploadHost => base.host;
 
   /// Replaces the releases of [track] in [editId].
   Future<void> updateTrack(String editId, String track, List<Map<String, Object?>> releases) =>

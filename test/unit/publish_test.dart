@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_release_kit/src/publish/api_client.dart';
+import 'package:flutter_release_kit/src/commands/publish.dart' show isEditGone;
 import 'package:flutter_release_kit/src/publish/google_play.dart';
+import 'package:flutter_release_kit/src/publish/publish_record.dart';
 import 'package:flutter_release_kit/src/publish/jwt.dart';
 import 'package:flutter_release_kit/src/publish/redact.dart';
 import 'package:flutter_release_kit/src/shell.dart';
@@ -183,6 +185,47 @@ void main() {
           c.send('GET', Uri.parse('https://example.invalid/x'), what: 'listing apps'),
           throwsA(isA<ApiException>().having((e) => e.message, 'message',
               contains('HTTP 401 NOT_AUTHORIZED: Authentication credentials are missing'))));
+    });
+  });
+
+  group('isEditGone', () {
+    test("trusts Google's words, not frk's own description of the call", () {
+      expect(
+          isEditGone(ApiException(
+              'updating the internal track failed: HTTP 400 FAILED_PRECONDITION: This Edit has been deleted.',
+              statusCode: 400)),
+          isTrue);
+      expect(isEditGone(ApiException('x failed: HTTP 404: edit has expired', statusCode: 404)), isTrue);
+      expect(isEditGone(ApiException('x failed: HTTP 400', statusCode: 400, reason: 'editExpired')), isTrue);
+      // "committing the Play edit" is frk's wording; a 404 alone proves nothing.
+      expect(isEditGone(ApiException('committing the Play edit failed: HTTP 404: Package not found.', statusCode: 404)),
+          isFalse);
+      expect(isEditGone(ApiException('x failed: HTTP 500: This Edit has been deleted.', statusCode: 500)), isFalse);
+      expect(isEditGone(ApiException('x failed: no answer in time')), isFalse);
+    });
+  });
+
+  group('PublishRecord', () {
+    late Directory dist;
+    setUp(() => dist = Directory.systemTemp.createTempSync('frk-record'));
+    tearDown(() => dist.deleteSync(recursive: true));
+
+    test('records each step, redacts messages, and finds the newest matching record', () {
+      final t = DateTime.utc(2026, 12, 21, 2, 3, 4);
+      final a = PublishRecord.start(dist.path,
+          provider: 'google-play', command: 'upload', tag: 'v1.0.0', details: {'track': 'internal'}, now: t);
+      final b = PublishRecord.start(dist.path,
+          provider: 'google-play', command: 'upload', tag: 'v1.0.0', details: {'track': 'internal'}, now: t);
+      expect(p.basename(a.file.path), 'google-play-upload-20261221T020304Z.json');
+      expect(p.basename(b.file.path), 'google-play-upload-20261221T020304Z-2.json');
+      b.update('failed', message: 'Bearer ya29.a0AfH6SMBsecretsecretsecret leaked');
+      expect(b.file.readAsStringSync(), isNot(contains('ya29.a0AfH6SMBsecret')));
+      final latest =
+          PublishRecord.latest(dist.path, provider: 'google-play', command: 'upload', match: {'track': 'internal'});
+      expect(latest!.file.path, b.file.path, reason: 'the second record of the same second is newer');
+      expect(PublishRecord.latest(dist.path, provider: 'google-play', command: 'upload', match: {'track': 'beta'}),
+          isNull);
+      expect(Directory(p.join(dist.path, 'publish')).listSync().where((f) => f.path.endsWith('.tmp')), isEmpty);
     });
   });
 
