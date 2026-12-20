@@ -316,6 +316,25 @@ Changes the staged rollout on a track (default `production`):
 shows the exact change before asking. Production needs the application ID.
 `--cancel-in-review` works as for `upload`.
 
+### After a promote or rollout commit
+
+frk reads the track back through a short, uncommitted edit (rollout fractions
+are only visible in an edit; this run's own edit has already replaced any
+other) and compares it with what it sent: version codes, status and fraction.
+
+- If it matches: `✓ The <track> track is updated.`
+- If it differs, frk says how and exits 1. It doesn't change the track again,
+  so check Play Console first.
+- If the connection drops while committing, the same read says what
+  happened: confirmed, or "the commit did not go through" when the track is
+  exactly as it was. If it matches neither, frk shows the differences and
+  exits 1, so check Play Console.
+
+Running the same command again is always safe. A promote whose release is
+already on the target, a halt of a halted rollout, a resume of one in
+progress, or the same `--percent` says "Nothing to change" and exits 0
+without committing anything.
+
 ## frk publish google listing
 
 ```
