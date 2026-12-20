@@ -28,6 +28,10 @@ void _tests() {
   /// Status and body per route; tests change these.
   late Map<String, (int, Object?)> routes;
 
+  /// Routes that answer by code, checked before [routes]: status, body (null
+  /// for none) and extra headers, or null to drop the connection unanswered.
+  late Map<String, (int, Object?, Map<String, String>)? Function(HttpRequest req, List<int> body)> handlers;
+
   String base() => 'http://127.0.0.1:${server.port}';
 
   setUpAll(() {
@@ -45,6 +49,7 @@ void _tests() {
           releaseYaml:
               'app: demo\ntargets: [android]\nandroid:\n  application_id: $_package\n  play:\n    team: acme\n');
     requests = [];
+    handlers = {};
     routes = {
       'POST /token': (200, {'access_token': 'ya29.fake-access-token', 'expires_in': 3600}),
       'GET /androidpublisher/v3/applications/$_package/tracks/production/releases': (
@@ -77,19 +82,35 @@ void _tests() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       final raw = await req.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
-      final body = req.uri.path.startsWith('/upload/')
+      final body = req.uri.path.startsWith('/upload')
           ? 'bytes=${raw.length} sha256=${sha256.convert(raw)}'
           : utf8.decode(raw, allowMalformed: true);
       final key = '${req.method} ${req.uri.path}';
-      requests.add('$key auth=${req.headers.value('authorization') ?? '-'} query=${req.uri.query} body=$body');
-      final route = routes[key] ??
-          (
-            404,
-            {
-              'error': {'code': 404, 'message': 'no route $key'}
-            }
-          );
+      final range = req.headers.value('content-range');
+      requests.add('$key auth=${req.headers.value('authorization') ?? '-'} query=${req.uri.query}'
+          '${range == null ? '' : ' range=$range'} body=$body');
+      final handler = handlers[key];
+      final (int, Object?, Map<String, String>)? route;
+      if (handler != null) {
+        route = handler(req, raw);
+        if (route == null) {
+          // A dropped connection: no status line at all.
+          final socket = await req.response.detachSocket(writeHeaders: false);
+          socket.destroy();
+          return;
+        }
+      } else {
+        final r = routes[key] ??
+            (
+              404,
+              {
+                'error': {'code': 404, 'message': 'no route $key'}
+              }
+            );
+        route = (r.$1, r.$2, const {});
+      }
       req.response.statusCode = route.$1;
+      route.$3.forEach(req.response.headers.set);
       if (route.$2 != null) {
         req.response.headers.contentType = ContentType.json;
         req.response.write(jsonEncode(route.$2));
@@ -342,6 +363,12 @@ void _tests() {
     const aabName = 'demo-1.0.0+7-android.aab';
     late String aabSha;
     late String edits;
+    late List<int> received;
+    Map<String, Object?>? uploadResult;
+
+    /// What the next upload pieces get: an HTTP status, or 0 to drop the
+    /// connection.
+    late List<int> chunkFailures;
 
     /// A signed app bundle for $_package in dist/v1.0.0/, with SHA256SUMS and a
     /// manifest, so it passes `frk verify`.
@@ -434,7 +461,44 @@ void _tests() {
           ]
         }
       );
-      routes['POST /upload$edits/edit-1/bundles'] = (200, {'versionCode': 7, 'sha256': aabSha});
+      // Google's resumable upload: a session, then pieces until all arrived.
+      received = [];
+      uploadResult = null;
+      chunkFailures = [];
+      handlers['POST /upload$edits/edit-1/bundles'] = (req, body) {
+        if (req.uri.queryParameters['uploadType'] != 'resumable') return (400, {'error': 'resumable only'}, const {});
+        expect(
+            req.headers.value('x-upload-content-length'), '${File(p.join(s.repo, 'dist', tag, aabName)).lengthSync()}');
+        received = [];
+        return (200, null, {'location': '${base()}/upload/session/s1'});
+      };
+      handlers['PUT /upload/session/s1'] = (req, body) {
+        final m = RegExp(r'^bytes (\*|(\d+)-(\d+))/(\d+)$').firstMatch(req.headers.value('content-range')!)!;
+        final total = int.parse(m[4]!);
+        if (m[1] != '*') {
+          if (chunkFailures.isNotEmpty) {
+            final fail = chunkFailures.removeAt(0);
+            if (fail == 0) return null;
+            return (
+              fail,
+              {
+                'error': {'code': fail, 'message': 'backend error'}
+              },
+              const {}
+            );
+          }
+          expect(int.parse(m[2]!), received.length, reason: 'pieces follow what arrived');
+          received.addAll(body);
+        }
+        if (received.length < total) {
+          return (308, null, received.isEmpty ? const {} : {'range': 'bytes=0-${received.length - 1}'});
+        }
+        return (200, uploadResult ?? {'versionCode': 7, 'sha256': sha256.convert(received).toString()}, const {});
+      };
+      final releases = '/androidpublisher/v3/applications/$_package/tracks';
+      for (final t in ['internal', 'alpha', 'beta']) {
+        routes['GET $releases/$t/releases'] = (200, {});
+      }
       routes['PUT $edits/edit-1/tracks/internal'] = (200, {});
       routes['PUT $edits/edit-1/tracks/production'] = (200, {});
       routes['POST $edits/edit-1:commit'] = (200, {'id': 'edit-1'});
@@ -495,15 +559,19 @@ void _tests() {
     test('uploads the verified bundle to internal, updates the track and commits', () async {
       final r = await run(['publish', 'google', 'upload', tag, '--yes']);
       expect(r.exitCode, 0, reason: output(r));
+      final releases = '/androidpublisher/v3/applications/$_package/tracks';
       expect(paths(), [
+        for (final t in ['internal', 'alpha', 'beta', 'production']) 'GET $releases/$t/releases',
         'POST $edits',
         'GET $edits/edit-1/tracks',
         'POST /upload$edits/edit-1/bundles',
+        'PUT /upload/session/s1',
         'PUT $edits/edit-1/tracks/internal',
         'POST $edits/edit-1:commit',
       ]);
-      final upload = requests.singleWhere((r) => r.startsWith('POST /upload'));
+      final upload = requests.singleWhere((r) => r.startsWith('PUT /upload/session'));
       expect(upload, contains('sha256=$aabSha'));
+      expect(sha256.convert(received).toString(), aabSha);
       expect(trackUpdate('internal')['releases'], [
         {
           'name': '1.0.0',
@@ -583,8 +651,7 @@ void _tests() {
       final r = await run(['publish', 'google', 'upload', tag, '--track', 'qa-team', '--yes']);
       expect(r.exitCode, isNot(0));
       expect('${r.stderr}', contains("no 'qa-team' track"), reason: output(r));
-      expect(requests.where((q) => q.startsWith('POST /upload') || q.contains(':commit')), isEmpty);
-      expect(paths().last, 'DELETE $edits/edit-1');
+      expect(requests.where((q) => q.contains('/edits')), isEmpty, reason: 'refused before opening an edit');
     });
 
     test('a release that fails frk verify is never sent', () async {
@@ -620,11 +687,11 @@ void _tests() {
     });
 
     test('a bundle Google received differently is not committed and the edit is discarded', () async {
-      routes['POST /upload$edits/edit-1/bundles'] = (200, {'versionCode': 7, 'sha256': '0' * 64});
+      uploadResult = {'versionCode': 7, 'sha256': '0' * 64};
       final r = await run(['publish', 'google', 'upload', tag, '--yes']);
       expect(r.exitCode, isNot(0));
       expect('${r.stderr}', contains('Google Play received a bundle with SHA-256'));
-      expect(requests.where((r) => r.contains(':commit') || r.startsWith('PUT ')), isEmpty);
+      expect(requests.where((r) => r.contains(':commit') || r.startsWith('PUT $edits')), isEmpty);
       expect(paths().last, 'DELETE $edits/edit-1');
     });
 
@@ -665,6 +732,138 @@ void _tests() {
       expect('${r.stderr}', contains('Changes cannot be sent for review automatically'));
       expect('${r.stdout}', isNot(contains('is on the internal track')));
       expect(paths().last, 'DELETE $edits/edit-1');
+    });
+
+    /// The recovery records in dist/v1.0.0/publish/, oldest first.
+    List<Map<String, Object?>> records() {
+      final dir = Directory(p.join(s.repo, 'dist', tag, 'publish'));
+      if (!dir.existsSync()) return [];
+      String key(File f) => f.path.replaceFirst('Z.json', 'Z-1.json');
+      final files = dir.listSync().whereType<File>().toList()..sort((a, b) => key(a).compareTo(key(b)));
+      return [for (final f in files) jsonDecode(f.readAsStringSync()) as Map<String, Object?>];
+    }
+
+    List<String> steps(Map<String, Object?> record) =>
+        [for (final s in record['steps'] as List) (s as Map)['status'] as String];
+
+    void onTrack(String track, int versionCode) {
+      routes['GET /androidpublisher/v3/applications/$_package/tracks/$track/releases'] = (
+        200,
+        {
+          'releases': [
+            {
+              'releaseName': '1.0.0',
+              'activeArtifacts': [
+                {'versionCode': versionCode}
+              ],
+              'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_PUBLISHED'
+            }
+          ]
+        }
+      );
+    }
+
+    test('sends the bundle in pieces and keeps a record without secrets or paths', () async {
+      final r = await run(['publish', 'google', 'upload', tag, '--yes'], {'FRK_PLAY_UPLOAD_CHUNK_BYTES': '700'});
+      expect(r.exitCode, 0, reason: output(r));
+      final pieces = requests.where((q) => q.startsWith('PUT /upload/session/s1')).toList();
+      expect(pieces.length, greaterThan(1));
+      expect(pieces.first, contains('range=bytes 0-699/'));
+      expect(sha256.convert(received).toString(), aabSha);
+
+      final record = records().single;
+      expect(record, containsPair('provider', 'google-play'));
+      expect(record, containsPair('track', 'internal'));
+      expect(record, containsPair('versionCode', 7));
+      expect(record, containsPair('sha256', aabSha));
+      expect(record, containsPair('status', 'committed'));
+      expect(steps(record), ['uploading', 'uploaded', 'committing', 'committed']);
+      final text = jsonEncode(record);
+      expect(text, isNot(contains('ya29')));
+      expect(text, isNot(contains(s.root)), reason: 'no absolute paths');
+      expect(text, isNot(contains('127.0.0.1')), reason: 'no host names');
+
+      // The record does not upset frk verify.
+      final v = s.frk(['verify', tag]);
+      expect(v.exitCode, 0, reason: '${v.stdout}${v.stderr}');
+    });
+
+    test('a failed piece is not resent blindly: frk asks what arrived and carries on', () async {
+      chunkFailures = [503, 0];
+      final r = await run(['publish', 'google', 'upload', tag, '--yes'], {'FRK_PLAY_UPLOAD_CHUNK_BYTES': '700'});
+      expect(r.exitCode, 0, reason: output(r));
+      final statusChecks = requests.where((q) => q.contains('range=bytes */')).toList();
+      expect(statusChecks, hasLength(2), reason: 'one check after the 503, one after the dropped connection');
+      expect(sha256.convert(received).toString(), aabSha);
+    });
+
+    test('a refused upload session is not used, and nothing is committed', () async {
+      handlers['POST /upload$edits/edit-1/bundles'] =
+          (req, body) => (200, null, {'location': 'https://evil.example/s'});
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('upload session on another address'), reason: output(r));
+      expect(requests.where((q) => q.contains(':commit')), isEmpty);
+      expect(records().single, containsPair('status', 'failed'));
+    });
+
+    test('an expired edit is reopened once and the upload carries on without asking again', () async {
+      var calls = 0;
+      handlers['PUT $edits/edit-1/tracks/internal'] = (req, body) => ++calls == 1
+          ? (
+              400,
+              {
+                'error': {'code': 400, 'status': 'FAILED_PRECONDITION', 'message': 'This Edit has been deleted.'}
+              },
+              const {}
+            )
+          : (200, <String, Object?>{}, const {});
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('opening a new one and uploading again'));
+      expect(requests.where((q) => q.startsWith('POST $edits ')), hasLength(2));
+      expect(requests.where((q) => q.contains(':commit')), hasLength(1));
+      expect(steps(records().single), containsAllInOrder(['edit expired', 'edit opened', 'committed']));
+    });
+
+    test('a dropped commit is checked on the track: done if the version is there', () async {
+      handlers['POST $edits/edit-1:commit'] = (req, body) {
+        onTrack('internal', 7);
+        return null;
+      };
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('checking the internal track'));
+      expect('${r.stdout}', contains('is on the internal track'));
+      expect(steps(records().single), ['uploading', 'uploaded', 'committing', 'checking', 'committed']);
+    });
+
+    test('a dropped commit that did not apply is reported, and a re-run is safe', () async {
+      handlers['POST $edits/edit-1:commit'] = (req, body) => null;
+      var r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('Run the same command again'), reason: output(r));
+      expect(records().single, containsPair('status', 'interrupted'));
+
+      // Google applied it after all: the re-run sees it and sends nothing.
+      onTrack('internal', 7);
+      requests.clear();
+      r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('did reach Google Play'));
+      expect('${r.stdout}', contains('already on the internal track (published); nothing to upload'));
+      expect(requests.where((q) => q.contains('/edits') || q.contains('/upload')), isEmpty);
+      expect(records().single, containsPair('status', 'committed'));
+    });
+
+    test('a re-run after an interrupted commit that never applied uploads again', () async {
+      handlers['POST $edits/edit-1:commit'] = (req, body) => null;
+      await run(['publish', 'google', 'upload', tag, '--yes']);
+      handlers.remove('POST $edits/edit-1:commit');
+      final r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('stopped while interrupted'));
+      expect(records().map((x) => x['status']), ['interrupted', 'committed']);
     });
 
     test('bad options are refused before contacting Play', () async {

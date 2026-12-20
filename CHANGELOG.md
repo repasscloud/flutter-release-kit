@@ -62,7 +62,12 @@ All notable changes to this package are documented here. The format follows
   committing, and any failure discards the edit. Production needs the
   application ID typed, or `--confirm-production`; `--yes` alone is not
   enough. Changes already in review are never cancelled unless
-  `--cancel-in-review` is given.
+  `--cancel-in-review` is given. The bundle goes up in resumable 8 MiB pieces
+  (a failed piece resumes from what Google received), an expired edit is
+  reopened once, a dropped commit is checked on the track, and running the
+  same upload again is safe: a version already on the track is reported, not
+  sent twice. Each run keeps a record without secrets in
+  `dist/vX.Y.Z/publish/`.
 - `frk publish google promote --from <track> --to <track>` moves a tested
   release between tracks, fully, as a staged rollout or as a draft, keeping
   its release notes. `frk publish google rollout` raises, halts, resumes or

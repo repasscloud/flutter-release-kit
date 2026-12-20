@@ -528,7 +528,9 @@ class PublishGoogleUploadCommand extends FrkCommand {
   @override
   final name = 'upload';
   @override
-  final description = "Upload the release's app bundle to a Google Play track.";
+  final description = "Upload the release's app bundle to a Google Play track.\n\n"
+      'Safe to run again: a version already on the track is reported, not sent twice. Each run keeps a record '
+      'in dist/vX.Y.Z/publish/.';
   @override
   String get invocation => 'frk publish google upload [vX.Y.Z] [options]';
   @override

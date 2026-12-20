@@ -13,6 +13,7 @@ import '../publish/app_store.dart';
 import '../publish/google_play.dart';
 import '../publish/play_capabilities.dart';
 import '../publish/play_listing.dart';
+import '../publish/publish_record.dart';
 import '../secrets.dart';
 import '../shell.dart';
 import '../targets.dart';
@@ -232,112 +233,199 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
   final api = PlayApi(PlayAuth(account, http), package);
   String? edit;
   var committed = false;
+  PublishRecord? record;
+  void show(String line) => info('  $line');
   try {
-    if (dryRun) {
-      // No edit: opening one would invalidate an edit open elsewhere.
-      final names = [...standardTracks, if (!standardTracks.contains(req.track)) req.track];
-      final tracks = await readTrackReleases(api, names);
-      final used = {
-        for (final rs in tracks.values)
-          for (final r in rs ?? const <PlayReleaseSummary>[]) ...r.versionCodes
-      };
-      if (used.contains('$versionCode')) {
-        throw FrkException(
-            'version code $versionCode is already on Google Play; bump the build number and release again.');
+    // Refuse before contacting Play when there is no way to confirm.
+    if (!dryRun) {
+      if (isProductionTrack(req.track)) {
+        if (confirmProduction != null && confirmProduction != package) {
+          throw FrkException('--confirm-production must be the application ID, $package.');
+        }
+        if (confirmProduction == null && !stdin.hasTerminal) {
+          throw FrkException('production changes need confirming: add --confirm-production $package.');
+        }
+      } else if (!yes && !stdin.hasTerminal) {
+        throw FrkException('run with --yes to upload without being asked (or --dry-run first).');
       }
-      final current = tracks[req.track];
-      if (current == null) throw _missingTrack(req.track);
+    }
+
+    // Read the tracks without an edit first (an edit would invalidate one
+    // open elsewhere). This makes a re-run safe: a version code already on
+    // the target track means an earlier run got there, so nothing is sent.
+    final names = [...standardTracks, if (!standardTracks.contains(req.track)) req.track];
+    final before = await readTrackReleases(api, names);
+    final previous = PublishRecord.latest(dist,
+        provider: 'google-play', command: 'upload', match: {'track': req.track, 'versionCode': versionCode});
+    final already = before[req.track]?.where((r) => r.versionCodes.contains('$versionCode')).firstOrNull;
+    if (already != null) {
+      if (previous != null && previous.status != 'committed') {
+        previous.update('committed', message: 'confirmed on Google Play by a later run');
+        info('The upload recorded in ${previous.shown(cfg.root)} did reach Google Play.');
+      }
+      info('${manifest.version} (version code $versionCode) is already on the ${req.track} track '
+          '(${already.state}); nothing to upload.');
+      return 0;
+    }
+    final usedBefore = {
+      for (final rs in before.values)
+        for (final r in rs ?? const <PlayReleaseSummary>[]) ...r.versionCodes
+    };
+    if (usedBefore.contains('$versionCode')) {
+      throw FrkException(
+          'version code $versionCode is already on Google Play; bump the build number and release again.');
+    }
+    if (before[req.track] == null) throw _missingTrack(req.track);
+    if (previous != null && !{'committed', 'failed', 'cancelled'}.contains(previous.status)) {
+      info('An earlier upload of $tag to ${req.track} stopped while ${previous.status} '
+          '(${previous.shown(cfg.root)}). Version code $versionCode is not on the track, so it did not go through.');
+    }
+
+    if (dryRun) {
       step('Dry run: would upload $tag to Google Play');
-      info('  app:          $package');
-      info('  bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
-      info('  version code: $versionCode');
-      info('  track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
-      info('  release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
-      if (notes != null) info('  notes:        ${req.language}, ${notes.runes.length} characters');
-      for (final r in current) {
-        info('  now on track: ${r.name ?? '(unnamed)'} (${r.state}, version code ${r.versionCodes.join(', ')})');
+      show('app:          $package');
+      show('bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
+      show('version code: $versionCode');
+      show('track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
+      show('release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
+      if (notes != null) show('notes:        ${req.language}, ${notes.runes.length} characters');
+      for (final r in before[req.track]!) {
+        show('now on track: ${r.name ?? '(unnamed)'} (${r.state}, version code ${r.versionCodes.join(', ')})');
       }
       info('\nDry run: nothing was uploaded, no edit was opened and nothing in Play Console changed. '
           'A real run shows exactly which releases it keeps or replaces before asking.');
       return 0;
     }
-    // Refuse before opening an edit when there is no way to confirm.
-    if (isProductionTrack(req.track)) {
-      if (confirmProduction != null && confirmProduction != package) {
-        throw FrkException('--confirm-production must be the application ID, $package.');
+    List<String>? confirmed;
+    for (var attempt = 1;; attempt++) {
+      // Read the track in the edit, so the plan shows exactly what changes.
+      edit = await api.insertEdit();
+      record?.update('edit opened', details: {'editId': edit});
+      final tracks = [for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)];
+      // Standard tracks always exist (an empty one may not be listed); only a
+      // custom track can be missing.
+      final current = tracks.where((t) => t.name == req.track).firstOrNull ??
+          (standardTracks.contains(req.track) ? PlayTrack(req.track, const []) : throw _missingTrack(req.track));
+      if (current.releases.any((r) => r.versionCodes.contains('$versionCode'))) {
+        // Only on a second attempt: the first commit went through after all.
+        committed = true;
+        record?.update('committed', message: 'found on the track when the edit was reopened');
+        info('✓ ${manifest.version} (version code $versionCode) is on the ${req.track} track.');
+        return 0;
       }
-      if (confirmProduction == null && !stdin.hasTerminal) {
-        throw FrkException('production changes need confirming: add --confirm-production $package.');
+      final used = {
+        for (final t in tracks)
+          for (final r in t.releases) ...r.versionCodes
+      };
+      if (used.contains('$versionCode')) {
+        throw FrkException(
+            'version code $versionCode is already on Google Play; bump the build number and release again.');
       }
-    } else if (!yes && !stdin.hasTerminal) {
-      throw FrkException('run with --yes to upload without being asked (or --dry-run first).');
-    }
+      final planned = plannedTrackReleases(current, release);
+      final kept = planned.skip(1).map((r) => PlayRelease.fromJson(r)).toList();
+      final replaced = current.releases.where((r) => !kept.any((k) => identical(k.raw, r.raw))).toList();
+      final plan = [
+        for (final k in kept)
+          'keeps:        ${k.name ?? '(unnamed)'} (${k.status}, version code ${k.versionCodes.join(', ')})',
+        for (final r in replaced)
+          'replaces:     ${r.name ?? '(unnamed)'} (${r.status}, version code ${r.versionCodes.join(', ')})',
+      ];
 
-    // Read the track in the edit, so the plan shows exactly what changes.
-    edit = await api.insertEdit();
-    final tracks = [for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)];
-    final used = {
-      for (final t in tracks)
-        for (final r in t.releases) ...r.versionCodes
-    };
-    if (used.contains('$versionCode')) {
-      throw FrkException(
-          'version code $versionCode is already on Google Play; bump the build number and release again.');
-    }
-    // Standard tracks always exist (an empty one may not be listed); only a
-    // custom track can be missing.
-    final current = tracks.where((t) => t.name == req.track).firstOrNull ??
-        (standardTracks.contains(req.track) ? PlayTrack(req.track, const []) : throw _missingTrack(req.track));
-    final planned = plannedTrackReleases(current, release);
-    final kept = planned.skip(1).map((r) => PlayRelease.fromJson(r)).toList();
-    final replaced = current.releases.where((r) => !kept.any((k) => identical(k.raw, r.raw))).toList();
+      if (confirmed == null) {
+        step('Uploading $tag to Google Play');
+        show('app:          $package');
+        show('bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
+        show('version code: $versionCode');
+        show('track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
+        show('release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
+        if (notes != null) show('notes:        ${req.language}, ${notes.runes.length} characters');
+        plan.forEach(show);
+        if (req.changesNotSentForReview) {
+          show('review:       changes are not sent for review; send them in Play Console');
+        }
+        if (req.cancelInReview) {
+          show('review:       changes already in review are cancelled and resubmitted with these');
+        }
 
-    step('Uploading $tag to Google Play');
-    info('  app:          $package');
-    info('  bundle:       dist/$tag/${bundle['file']} (${bytes.length} bytes, sha256 $sha)');
-    info('  version code: $versionCode');
-    info('  track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
-    info('  release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
-    if (notes != null) info('  notes:        ${req.language}, ${notes.runes.length} characters');
-    for (final k in kept) {
-      info('  keeps:        ${k.name ?? '(unnamed)'} (${k.status}, version code ${k.versionCodes.join(', ')})');
-    }
-    for (final r in replaced) {
-      info('  replaces:     ${r.name ?? '(unnamed)'} (${r.status}, version code ${r.versionCodes.join(', ')})');
-    }
-    if (req.changesNotSentForReview) info('  review:       changes are not sent for review; send them in Play Console');
-    if (req.cancelInReview) info('  review:       changes already in review are cancelled and resubmitted with these');
+        if (isProductionTrack(req.track)) {
+          _confirmProduction(package, confirmProduction);
+        } else if (!yes) {
+          if (!stdin.hasTerminal) {
+            throw FrkException('run with --yes to upload without being asked (or --dry-run first).');
+          }
+          final answer = prompt('Upload to the ${req.track} track? [y/N]', defaultValue: 'n');
+          if (!{'y', 'yes'}.contains(answer.toLowerCase())) {
+            info('Nothing was uploaded.');
+            return 1;
+          }
+        }
+        confirmed = plan;
+        record = PublishRecord.start(dist, provider: 'google-play', command: 'upload', tag: tag, details: {
+          'package': package,
+          'track': req.track,
+          'versionCode': versionCode,
+          'sha256': sha,
+          'release': req.status,
+          'editId': edit,
+        });
+      } else if (!_sameLines(plan, confirmed)) {
+        throw FrkException('the ${req.track} track changed while frk was uploading, so nothing was committed. '
+            'Run the command again to see the new plan.');
+      }
 
-    if (isProductionTrack(req.track)) {
-      _confirmProduction(package, confirmProduction);
-    } else if (!yes) {
-      if (!stdin.hasTerminal) throw FrkException('run with --yes to upload without being asked (or --dry-run first).');
-      final answer = prompt('Upload to the ${req.track} track? [y/N]', defaultValue: 'n');
-      if (!{'y', 'yes'}.contains(answer.toLowerCase())) {
-        info('Nothing was uploaded.');
-        return 1;
+      try {
+        record!.update('uploading');
+        info('Uploading ${bytes.length} bytes…');
+        final uploaded = await api.uploadBundle(edit, bytes);
+        if (uploaded.sha256 != null && uploaded.sha256 != sha) {
+          throw FrkException('Google Play received a bundle with SHA-256 ${uploaded.sha256}, not $sha; '
+              'the edit was discarded.');
+        }
+        if (uploaded.versionCode != versionCode) {
+          throw FrkException('the bundle has version code ${uploaded.versionCode} but the release record says '
+              '$versionCode; the edit was discarded.');
+        }
+        record.update('uploaded');
+        await api.updateTrack(edit, req.track, planned);
+        record.update('committing');
+        try {
+          await api.commitEdit(edit,
+              changesNotSentForReview: req.changesNotSentForReview, cancelInReview: req.cancelInReview);
+        } on ApiException catch (e) {
+          // No answer: the commit may or may not have been applied. Look.
+          if (e.statusCode != null) rethrow;
+          record.update('checking', message: e.message);
+          info('The connection dropped while committing; checking the ${req.track} track…');
+          final now = [for (final r in await api.listReleases(req.track)) PlayReleaseSummary.fromJson(r)];
+          if (!now.any((r) => r.versionCodes.contains('$versionCode'))) {
+            record.update('interrupted', message: 'version code $versionCode is not on the track');
+            throw FrkException('${e.message}\nThe ${req.track} track does not show version code $versionCode, so '
+                'the commit did not go through. Run the same command again: it checks Google Play first and '
+                'never uploads a version twice. Record: ${record.shown(cfg.root)}');
+          }
+        }
+        committed = true;
+        record.update('committed');
+        info('✓ ${manifest.version} (version code $versionCode) is on the ${req.track} track as ${req.status}.');
+        if (isProductionTrack(req.track) && !req.draft) {
+          info('Google may review the release before users see it; Play Console shows its status.');
+        }
+        return 0;
+      } on ApiException catch (e) {
+        if (attempt > 1 || !isEditGone(e)) rethrow;
+        record!.update('edit expired', message: e.message);
+        info('The Play edit expired or was replaced (each upload or Play Console session opens its own); '
+            'opening a new one and uploading again.');
+        edit = null;
       }
     }
-
-    info('Uploading ${bytes.length} bytes…');
-    final uploaded = await api.uploadBundle(edit, bytes);
-    if (uploaded.sha256 != null && uploaded.sha256 != sha) {
-      throw FrkException('Google Play received a bundle with SHA-256 ${uploaded.sha256}, not $sha; '
-          'the edit was discarded.');
+  } on Object catch (e) {
+    if (record != null && !committed && !{'interrupted', 'failed'}.contains(record.status)) {
+      // While checking an unanswered commit, the outcome is still unknown.
+      record.update(record.status == 'checking' ? 'interrupted' : 'failed',
+          message: e is FrkException ? e.message : '$e');
     }
-    if (uploaded.versionCode != versionCode) {
-      throw FrkException('the bundle has version code ${uploaded.versionCode} but the release record says '
-          '$versionCode; the edit was discarded.');
-    }
-    await api.updateTrack(edit, req.track, planned);
-    await api.commitEdit(edit,
-        changesNotSentForReview: req.changesNotSentForReview, cancelInReview: req.cancelInReview);
-    committed = true;
-    info('✓ ${manifest.version} (version code $versionCode) is on the ${req.track} track as ${req.status}.');
-    if (isProductionTrack(req.track) && !req.draft) {
-      info('Google may review the release before users see it; Play Console shows its status.');
-    }
-    return 0;
+    rethrow;
   } finally {
     if (edit != null && !committed) {
       try {
@@ -348,6 +436,22 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
     }
     if (client == null) http.close();
   }
+}
+
+bool _sameLines(List<String> a, List<String> b) =>
+    a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
+
+/// Whether [e] says the edit is gone: it expired, or another edit for this
+/// account replaced it. Only Google's own words count, not frk's.
+bool isEditGone(ApiException e) {
+  if (!{400, 404, 409, 410, 412}.contains(e.statusCode)) return false;
+  if ({'editDeleted', 'editExpired', 'editNotFound'}.contains(e.reason)) return true;
+  final detail = e.message.split('\n').first;
+  final colon = detail.indexOf(': HTTP ');
+  final fromGoogle = colon < 0 ? detail : detail.substring(colon);
+  return RegExp(r'\bedit\b[^\n]*\b(has been deleted|has expired|expired|no longer (?:valid|exists)|does not exist)',
+          caseSensitive: false)
+      .hasMatch(fromGoogle);
 }
 
 /// Production needs more than --yes: the package name, typed or passed with
