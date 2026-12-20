@@ -11,6 +11,7 @@ import '../links.dart';
 import '../output.dart';
 import '../release_lock.dart';
 import '../report.dart';
+import '../secret_store.dart';
 import '../secrets.dart';
 import '../store.dart';
 import 'keys_store.dart';
@@ -50,6 +51,9 @@ int doctor({required bool fix, bool json = false, DateTime? now}) {
     }
   }
   which('git') == null ? r.bad('git is not on PATH') : r.ok('git');
+  // A note, not a problem: env: and file: references work everywhere.
+  final secrets = nativeBackendStatus();
+  secrets.ok ? r.ok(secrets.message) : r.note(secrets.message);
 
   AppConfig cfg;
   try {

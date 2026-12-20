@@ -40,16 +40,42 @@ frk secrets exists secret-service:frk:my-app:android-password
 ```
 
 Values go to `secret-tool` on its standard input, never on a command line.
+frk labels each item `frk: <name>` and stores it with the attributes
+`application=frk`, `service=<name>` and `account=<your user>`, so you can
+find it in Seahorse (Passwords and Keys) or KWalletManager. Reads match only
+`service` and `account`, so items saved by frk 0.2 or by hand with
+`secret-tool store --label=… service <name> account "$USER"` still work.
 
-On a server, over SSH or in a container there is usually no unlocked keyring.
-Use `file:` references (a private 600 file) or `env:` references instead:
+`frk doctor` shows which secret store is active. On a server, over SSH or in
+a container there is usually no Secret Service, or the keyring is locked.
+frk then says so, rather than reporting the secret as missing. Use `file:`
+references (a private 600 file) or `env:` references instead:
 
 ```sh
 frk secrets set file:~/.config/frk/secrets/my-app-android-password
 ```
 
-Testing of the Secret Service backend on real desktops is tracked in
-[#74](https://github.com/repasscloud/flutter-release-kit/issues/74).
+### Checking it on a real desktop
+
+CI tests the backend with a fake `secret-tool`. To check a real GNOME or KDE
+session (logged in on the desktop, keyring unlocked):
+
+```sh
+frk doctor | grep 'secret store'          # Secret Service via secret-tool
+frk secrets set secret-service:frk:selftest        # type any value twice
+frk secrets exists secret-service:frk:selftest     # "is stored", exit 0
+# its attributes; grep drops the line secret-tool prints with the value:
+secret-tool search application frk service frk:selftest | grep -v '^secret '
+frk secrets delete secret-service:frk:selftest --yes
+frk secrets exists secret-service:frk:selftest     # "is not stored", exit 1
+```
+
+Then lock the keyring (Seahorse: right-click Login → Lock), or open an SSH
+session to the same machine, and run `frk secrets exists
+secret-service:frk:selftest` again. frk should say the Secret Service could
+not be used, and point to `file:` and `env:`, not that the secret isn't
+stored. (A locked keyring may instead ask you to unlock it, which is also
+fine.)
 
 ## 4. Android upload key (per app)
 

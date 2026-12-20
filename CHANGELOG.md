@@ -29,8 +29,12 @@ All notable changes to this package are documented here. The format follows
   macOS keychain, the Linux Secret Service (`secret-tool`), environment
   variables or private files, without printing them or putting them on a
   command line. Keychain items made with `security add-generic-password -a
-  "$USER" -s <name>` work as they are. The Windows Credential Manager is planned
-  for 0.5.0 (#75).
+  "$USER" -s <name>` work as they are. Secret Service items are tagged
+  `application=frk` (items saved without it still work), and a Secret Service
+  that is missing or locked (SSH, CI, a container) is reported as such, with
+  the `file:` or `env:` fallback, rather than as a missing secret. `frk doctor`
+  shows which secret store is active. The Windows Credential Manager is
+  planned for 0.5.0 (#75).
 - `frk migrate` copies frk 0.2 settings and keystores into the store, checks
   every copy (SHA-256, then the key opens with the same certificate) and only
   then switches to it. Nothing is moved or deleted; `frk migrate --cleanup`
