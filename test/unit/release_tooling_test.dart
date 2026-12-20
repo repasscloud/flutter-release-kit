@@ -7,6 +7,9 @@ import 'package:test/test.dart';
 void main() {
   const script = 'tool/release-macos-binary.sh';
   final hasBash = !Platform.isWindows;
+  // Probed only where bash runs: Windows may have no `which`, and the probe
+  // runs while tests are registered, before any skip takes effect.
+  final hasPython3 = hasBash && Process.runSync('which', ['python3']).exitCode == 0;
 
   group('macOS binary entitlements', () {
     test('grant only unsigned executable memory', () {
@@ -89,7 +92,7 @@ void main() {
       expect(r.exitCode, 1, reason: '${r.stderr}');
       expect(r.stderr, contains('is not Python 3.11 or newer'));
       expect(r.stderr, isNot(contains('unexpected call')), reason: 'nothing may run before the check');
-    }, skip: Process.runSync('which', ['python3']).exitCode == 0 ? null : 'needs python3');
+    }, skip: hasPython3 ? null : 'needs python3');
 
     test('mounts the DMG with option spellings older macOS accepts', () {
       // Regression: Ventura's diskutil rejects --mountOptions/--readOnly.
