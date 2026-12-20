@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -12,6 +14,8 @@ import '../shell.dart';
 /// store/google/details.yaml                default_language, contact_*
 /// store/google/<locale>/listing.yaml       title, short_description, video
 /// store/google/<locale>/full_description.txt
+/// store/google/<locale>/release_notes.txt  "What's new" for the next upload
+/// store/google/.last-pull.json            what Google Play had at the last pull
 /// ```
 ///
 /// A field that is absent locally is not managed by frk: the remote value is
@@ -31,6 +35,22 @@ const detailKeys = {
 
 /// The listing field kept in its own text file.
 const fullDescriptionFile = 'full_description.txt';
+
+/// A language's "What's new" text for the next upload. Release notes belong to
+/// a release, not the listing: `upload` sends them, `diff` and `apply` don't.
+const releaseNotesFile = 'release_notes.txt';
+
+/// Google Play's limit for release notes, per language.
+const releaseNotesLimit = 500;
+
+/// What Google Play had at the last `pull`, as hashes (store/-relative).
+const snapshotPath = 'google/.last-pull.json';
+
+/// The listing fields frk manages, in API names.
+const managedListingFields = {
+  ...{'title', 'shortDescription', 'video'},
+  'fullDescription'
+};
 
 /// Google Play's length limits, in characters.
 const listingLimits = {'title': 30, 'shortDescription': 80, 'fullDescription': 4000};
@@ -166,8 +186,103 @@ String _quote(String s) {
   return (b..write('"')).toString();
 }
 
-/// The files `pull` writes for [m]: path (relative to the repository) → content.
-Map<String, String> metadataFiles(PlayMetadata m) {
+/// `store/google/<locale>/release_notes.txt` for every language that has one:
+/// language → text. Empty when there is no store/store.yaml.
+Map<String, String> readLocalReleaseNotes(String repo) {
+  final root = storeRoot(repo);
+  if (!File(p.join(root, 'store.yaml')).existsSync()) return const {};
+  final google = Directory(p.join(root, 'google'));
+  if (!google.existsSync()) return const {};
+  final notes = <String, String>{};
+  final dirs = google.listSync().whereType<Directory>().toList()..sort((a, b) => a.path.compareTo(b.path));
+  for (final dir in dirs) {
+    final f = File(p.join(dir.path, releaseNotesFile));
+    if (!f.existsSync()) continue;
+    final text = _fromTextFile(f.readAsStringSync()).trim();
+    if (text.isEmpty) throw FrkException('${f.path} is empty; delete it, or write the release notes in it.');
+    if (text.runes.length > releaseNotesLimit) {
+      throw FrkException('${f.path}: ${text.runes.length} characters, Google Play allows $releaseNotesLimit.');
+    }
+    notes[p.basename(dir.path)] = text;
+  }
+  return notes;
+}
+
+String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
+
+/// Hashes of the managed values in [m], keyed `details/<field>` or
+/// `<language>/<field>`: what `pull` saw, without copying the text again.
+Map<String, String> metadataSnapshot(PlayMetadata m) => {
+      for (final e in m.details.entries)
+        if (detailKeys.containsKey(e.key) && e.value.isNotEmpty) 'details/${e.key}': _hash(e.value),
+      for (final l in m.listings.entries)
+        for (final f in l.value.entries)
+          if (managedListingFields.contains(f.key) && f.value.isNotEmpty) '${l.key}/${f.key}': _hash(f.value),
+    };
+
+/// A value's snapshot hash. Empty and absent are the same: "" clears an
+/// optional detail, and Google Play may then leave the field out or send it
+/// empty, so neither may look like a change.
+String? _baseline(String? value) => value == null || value.isEmpty ? null : _hash(value);
+
+/// The next snapshot: a field's baseline moves to Google Play's value only
+/// when store/ and Google Play now agree on it (just pulled, just applied, or
+/// already equal). Any other field keeps its earlier baseline, so a Play
+/// Console change that frk skipped or kept stays visible as stale or a
+/// conflict until it is really settled.
+Map<String, String> advanceSnapshot(Map<String, String>? previous, PlayMetadata local, PlayMetadata remote) {
+  final next = {...?previous};
+  void settle(String key, String? l, String? r) {
+    final lh = _baseline(l), rh = _baseline(r);
+    if (lh != rh) return; // not settled: keep the earlier baseline
+    rh == null ? next.remove(key) : next[key] = rh;
+  }
+
+  for (final f in detailKeys.keys) {
+    settle('details/$f', local.details[f], remote.details[f]);
+  }
+  final languages = {...local.listings.keys, ...remote.listings.keys};
+  for (final lang in languages) {
+    for (final f in managedListingFields) {
+      settle('$lang/$f', local.listings[lang]?[f], remote.listings[lang]?[f]);
+    }
+  }
+  return next;
+}
+
+/// The snapshot file's content.
+String snapshotFile(Map<String, String> snapshot) => '${const JsonEncoder.withIndent('  ').convert({
+          'schema': 1,
+          'note': 'Written by frk publish google listing pull; '
+              'lets diff and apply see what changed in Google Play since. Commit it with store/.',
+          'values': Map.fromEntries(snapshot.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))
+        })}\n';
+
+/// The snapshot from the last pull, or null when there is none.
+Map<String, String>? readSnapshot(String repo) {
+  final f = File(p.join(storeRoot(repo), snapshotPath));
+  if (!f.existsSync()) return null;
+  try {
+    final doc = jsonDecode(f.readAsStringSync());
+    final values = doc is Map ? doc['values'] : null;
+    if (values is! Map) throw const FormatException();
+    return {for (final e in values.entries) '${e.key}': '${e.value}'};
+  } on FormatException {
+    throw FrkException('${f.path} is damaged; run frk publish google listing pull --force to write it again.');
+  }
+}
+
+/// Listing fields Google Play returned that frk does not manage, as
+/// `<language> <field>`: kept as they are, and reported.
+List<String> unsupportedFields(PlayMetadata remote) => [
+      for (final l in (remote.listings.keys.toList()..sort()))
+        for (final f in (remote.listings[l]!.keys.toList()..sort()))
+          if (!managedListingFields.contains(f)) '$l $f',
+    ];
+
+/// The files `pull` writes for [m] (and [releaseNotes] by language): path
+/// (relative to the repository) → content.
+Map<String, String> metadataFiles(PlayMetadata m, {Map<String, String> releaseNotes = const {}}) {
   final files = <String, String>{
     'store/store.yaml': '# frk store metadata (see doc/publishing.md).\nschema_version: $storeSchemaVersion\n',
   };
@@ -177,12 +292,15 @@ Map<String, String> metadataFiles(PlayMetadata m) {
     files['store/google/$locale/listing.yaml'] = _yamlFile(l, listingKeys);
     if (l['fullDescription'] != null) files['store/google/$locale/$fullDescriptionFile'] = '${l['fullDescription']}\n';
   }
+  for (final e in releaseNotes.entries) {
+    files['store/google/${e.key}/$releaseNotesFile'] = '${e.value}\n';
+  }
   return files;
 }
 
 /// One difference between store/ and Google Play.
 class MetadataChange {
-  MetadataChange(this.scope, this.field, this.local, this.remote);
+  MetadataChange(this.scope, this.field, this.local, this.remote, {this.since});
 
   /// `details`, or a language code.
   final String scope;
@@ -192,13 +310,24 @@ class MetadataChange {
   final String? local;
   final String? remote;
 
-  /// `add` (no remote value or a new language), `update`, or `remote-only`
-  /// (Google has it and store/ does not manage it: kept).
-  String get kind => local == null
-      ? 'remote-only'
-      : remote == null
-          ? 'add'
-          : 'update';
+  /// Set when Google Play changed this value since the last pull: `stale`
+  /// (store/ still has what was pulled, so applying would undo the change)
+  /// or `conflict` (store/ was edited too). `unsupported`: a field frk
+  /// doesn't manage.
+  final String? since;
+
+  /// `add` (no remote value or a new language), `update`, `remote-only`
+  /// (Google has it and store/ does not manage it: kept), or [since].
+  String get kind =>
+      since ??
+      (local == null
+          ? 'remote-only'
+          : remote == null
+              ? 'add'
+              : 'update');
+
+  /// Whether `apply` sends it.
+  bool get applies => kind == 'add' || kind == 'update';
 
   String describe() {
     final name = _local(field);
@@ -210,6 +339,10 @@ class MetadataChange {
     return switch (kind) {
       'add' => '+ $scope $name: ${show(local!)}',
       'update' => '~ $scope $name: ${show(remote!)} → ${show(local!)}',
+      'stale' => '! $scope $name: changed in Google Play since the last pull (kept); pull again to take it',
+      'conflict' => '! $scope $name: changed both here and in Google Play since the last pull: '
+          '${show(remote ?? '')} in Google Play, ${show(local!)} here',
+      'unsupported' => '= $scope $field: not managed by frk (kept)',
       _ when field == 'language' => '= $scope: this language is only in Google Play (kept)',
       _ => '= $scope $name: only in Google Play (kept)',
     };
@@ -217,14 +350,27 @@ class MetadataChange {
 }
 
 /// The differences, details first, then languages in order. A language only
-/// in Google Play is kept and reported once.
-List<MetadataChange> diffMetadata(PlayMetadata local, PlayMetadata remote) {
+/// in Google Play is kept and reported once, as is a field frk doesn't manage.
+///
+/// With the [snapshot] from the last pull, a value Google Play changed since
+/// is marked `stale` (store/ still has the old value) or `conflict` (store/
+/// was edited too), so `apply` never silently undoes a Play Console edit.
+List<MetadataChange> diffMetadata(PlayMetadata local, PlayMetadata remote, {Map<String, String>? snapshot}) {
   final changes = <MetadataChange>[];
+  MetadataChange change(String scope, String field, String l, String? r) {
+    if (snapshot == null) return MetadataChange(scope, field, l, r);
+    final seen = snapshot['$scope/$field'];
+    final remoteChanged = seen != _baseline(r);
+    if (!remoteChanged) return MetadataChange(scope, field, l, r);
+    final localEdited = seen != _baseline(l);
+    return MetadataChange(scope, field, l, r, since: localEdited ? 'conflict' : 'stale');
+  }
+
   for (final field in detailKeys.keys) {
     final l = local.details[field];
     final r = remote.details[field];
     // "" clears an optional field, so it matches one Play does not have.
-    if (l != null && l != (r ?? (l.isEmpty ? '' : null))) changes.add(MetadataChange('details', field, l, r));
+    if (l != null && l != (r ?? (l.isEmpty ? '' : null))) changes.add(change('details', field, l, r));
   }
   final locales = {...local.listings.keys, ...remote.listings.keys}.toList()..sort();
   for (final locale in locales) {
@@ -237,7 +383,10 @@ List<MetadataChange> diffMetadata(PlayMetadata local, PlayMetadata remote) {
     for (final field in [...listingKeys.keys, 'fullDescription']) {
       final lv = l[field];
       final rv = r?[field];
-      if (lv != null && lv != rv) changes.add(MetadataChange(locale, field, lv, rv));
+      if (lv != null && lv != rv) changes.add(change(locale, field, lv, rv));
+    }
+    for (final f in ((r?.keys.toList() ?? <String>[])..sort())) {
+      if (!managedListingFields.contains(f)) changes.add(MetadataChange(locale, f, null, r![f], since: 'unsupported'));
     }
   }
   return changes;

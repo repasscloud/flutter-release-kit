@@ -183,6 +183,7 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
     throw FrkException("'${req.track}' is not a track name.");
   }
   String? notes;
+  var notesByLanguage = <String, String>{};
   if (req.releaseNotesFile != null) {
     final f = File(expandHome(req.releaseNotesFile!));
     if (!f.existsSync()) throw FrkException('${f.path} does not exist.');
@@ -192,6 +193,13 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
       throw FrkException(
           'release notes are limited to 500 characters by Google Play (${f.path} has ${notes.runes.length}).');
     }
+  }
+
+  // Without --release-notes, the notes kept in store/ (every language).
+  if (notes != null) {
+    notesByLanguage = {req.language: notes};
+  } else {
+    notesByLanguage = readLocalReleaseNotes(cfg.root);
   }
 
   // The release must pass `frk verify`: hashes, signature, application ID.
@@ -222,9 +230,9 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
     'versionCodes': ['$versionCode'],
     'status': req.status,
     if (pct != null) 'userFraction': pct / 100,
-    if (notes != null)
+    if (notesByLanguage.isNotEmpty)
       'releaseNotes': [
-        {'language': req.language, 'text': notes}
+        for (final e in notesByLanguage.entries) {'language': e.key, 'text': e.value}
       ],
   };
 
@@ -289,7 +297,7 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
       show('version code: $versionCode');
       show('track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
       show('release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
-      if (notes != null) show('notes:        ${req.language}, ${notes.runes.length} characters');
+      if (notesByLanguage.isNotEmpty) show('notes:        ${_notesSummary(notesByLanguage, fromStore: notes == null)}');
       for (final r in before[req.track]!) {
         show('now on track: ${r.name ?? '(unnamed)'} (${r.state}, version code ${r.versionCodes.join(', ')})');
       }
@@ -339,7 +347,9 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
         show('version code: $versionCode');
         show('track:        ${req.track}${isProductionTrack(req.track) ? ' (production: real users)' : ''}');
         show('release:      ${manifest.version}, ${req.status}${pct == null ? '' : ' to ${_pct(pct)} of users'}');
-        if (notes != null) show('notes:        ${req.language}, ${notes.runes.length} characters');
+        if (notesByLanguage.isNotEmpty) {
+          show('notes:        ${_notesSummary(notesByLanguage, fromStore: notes == null)}');
+        }
         plan.forEach(show);
         if (req.changesNotSentForReview) {
           show('review:       changes are not sent for review; send them in Play Console');
@@ -453,6 +463,35 @@ bool isEditGone(ApiException e) {
   return RegExp(r'\bedit\b[^\n]*\b(has been deleted|has expired|expired|no longer (?:valid|exists)|does not exist)',
           caseSensitive: false)
       .hasMatch(fromGoogle);
+}
+
+String _notesSummary(Map<String, String> notes, {required bool fromStore}) =>
+    '${[for (final e in notes.entries) '${e.key} (${e.value.runes.length} characters)'].join(', ')}'
+    '${fromStore ? ', from store/google/<language>/$releaseNotesFile' : ''}';
+
+/// The release notes of the newest release (highest version code) on any
+/// track, by language, and where they came from: what `pull` writes to
+/// store/ as a starting point for the next upload.
+({Map<String, String> notes, String? from}) newestReleaseNotes(List<PlayTrack> tracks) {
+  PlayRelease? newest;
+  String? track;
+  for (final t in tracks) {
+    for (final r in t.releases) {
+      if (r.raw['releaseNotes'] is! List || (r.raw['releaseNotes'] as List).isEmpty) continue;
+      if (newest == null || _highestCode(r) > _highestCode(newest)) {
+        newest = r;
+        track = t.name;
+      }
+    }
+  }
+  if (newest == null) return (notes: const {}, from: null);
+  return (
+    notes: {
+      for (final n in newest.raw['releaseNotes'] as List)
+        if (n is Map && n['language'] is String && n['text'] is String) n['language'] as String: n['text'] as String
+    },
+    from: '${newest.name ?? 'the release'} (version code ${newest.versionCodes.join(', ')}) on the $track track'
+  );
 }
 
 /// Production needs more than --yes: the package name, typed or passed with
@@ -897,7 +936,24 @@ Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
 /// Writes only local files; a local file that differs is kept unless --force.
 Future<int> publishGoogleListingPull({String? credentials, required bool dryRun, required bool force}) =>
     _withMetadata(credentials, null, (api, edit, remote, cfg, _) async {
-      final files = metadataFiles(remote);
+      // Read the snapshot before writing anything, so a damaged one stops the
+      // pull with nothing changed. --force rebuilds it.
+      Map<String, String>? previous;
+      try {
+        previous = readSnapshot(cfg.root);
+      } on FrkException {
+        if (!force) rethrow;
+        warn('store/$snapshotPath is damaged; --force writes it again from what store/ and Google Play now agree on.');
+      }
+      // store/ as it is now, to know which values a kept file still holds.
+      PlayMetadata? before;
+      try {
+        before = readLocalMetadata(cfg.root);
+      } on FrkException {
+        before = null;
+      }
+      final notes = newestReleaseNotes([for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)]);
+      final files = metadataFiles(remote, releaseNotes: notes.notes);
       final conflicts = <String>[];
       final writes = <String>[];
       for (final e in files.entries) {
@@ -918,19 +974,54 @@ Future<int> publishGoogleListingPull({String? credentials, required bool dryRun,
             'Compare with `frk publish google listing diff`, or overwrite them with --force.');
       }
       if (writes.isEmpty && conflicts.isEmpty) info('  store/ already matches Google Play.');
+      if (notes.from != null) {
+        info('  Release notes come from ${notes.from}; upload sends store/google/<language>/$releaseNotesFile.');
+      }
+      final unsupported = unsupportedFields(remote);
+      if (unsupported.isNotEmpty) {
+        info('  Not managed by frk, so kept in Google Play as they are: ${unsupported.join(', ')}.');
+      }
+      info('  Images and screenshots are not managed by frk yet (#22).');
       if (!dryRun) {
         for (final w in writes) {
           final f = File(p.join(cfg.root, w))..parent.createSync(recursive: true);
           f.writeAsStringSync(files[w]!);
         }
+        // What Google Play had, for the values store/ now matches; a kept
+        // file's fields keep their earlier baseline (see advanceSnapshot).
+        File(p.join(storeRoot(cfg.root), snapshotPath))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(snapshotFile(advanceSnapshot(previous, _afterPull(remote, before, writes), remote)));
       }
       return conflicts.isEmpty ? 0 : 1;
     });
 
+/// store/'s values after a pull: Google Play's for every file written, and
+/// [before]'s for every other file (kept, or already identical).
+PlayMetadata _afterPull(PlayMetadata remote, PlayMetadata? before, List<String> written) {
+  bool wrote(String file) => written.contains(file);
+  final details = wrote('store/google/details.yaml') ? {...remote.details} : {...?before?.details};
+  final listings = <String, Map<String, String>>{};
+  for (final lang in {...remote.listings.keys, ...?before?.listings.keys}) {
+    final r = remote.listings[lang] ?? const <String, String>{};
+    final b = before?.listings[lang] ?? const <String, String>{};
+    final listing = 'store/google/$lang/listing.yaml';
+    final full = 'store/google/$lang/$fullDescriptionFile';
+    final fromListing = wrote(listing) ? r : b;
+    final fromFull = wrote(full) ? r : b;
+    listings[lang] = {
+      for (final k in listingKeys.keys)
+        if (fromListing[k] != null) k: fromListing[k]!,
+      if (fromFull['fullDescription'] != null) 'fullDescription': fromFull['fullDescription']!,
+    };
+  }
+  return PlayMetadata(details, listings);
+}
+
 /// `frk publish google listing diff`: store/ against Google Play. Read-only.
 Future<int> publishGoogleListingDiff({String? credentials, required bool json}) =>
     _withMetadata(credentials, null, needsLocal: true, (api, edit, remote, cfg, local) async {
-      final changes = diffMetadata(local!, remote);
+      final changes = diffMetadata(local!, remote, snapshot: readSnapshot(cfg.root));
       if (json) {
         printJson({
           'schema': 1,
@@ -941,13 +1032,17 @@ Future<int> publishGoogleListingDiff({String? credentials, required bool json}) 
         });
       } else {
         step('store/ compared with Google Play');
-        final pending = changes.where((c) => c.kind != 'remote-only').length;
+        final pending = changes.where((c) => c.applies).length;
         for (final c in changes) {
           info('  ${c.describe()}');
         }
         info(pending == 0
             ? '  No changes to apply.'
             : '\n$pending change(s); apply them with: frk publish google listing apply');
+        if (changes.any((c) => c.kind == 'stale' || c.kind == 'conflict')) {
+          info('Values marked ! changed in Google Play since the last pull. apply leaves them alone (and refuses a '
+              'conflict) unless --force; pull again to take Google Play\'s version.');
+        }
       }
       return 0;
     });
@@ -956,7 +1051,7 @@ Future<int> publishGoogleListingDiff({String? credentials, required bool json}) 
 /// in one edit. Store listings are public, so this is confirmed like a
 /// production change.
 Future<int> publishGoogleListingApply(
-    {String? credentials, required bool dryRun, String? confirmProduction, ApiClient? client}) {
+    {String? credentials, required bool dryRun, String? confirmProduction, bool force = false, ApiClient? client}) {
   if (!dryRun) {
     // Refuse before opening an edit when there is no way to confirm.
     final package = loadConfig().android?.applicationId;
@@ -968,8 +1063,24 @@ Future<int> publishGoogleListingApply(
     }
   }
   return _withMetadata(credentials, client, needsLocal: true, (api, edit, remote, cfg, local) async {
-    final changes = diffMetadata(local!, remote).where((c) => c.kind != 'remote-only').toList();
+    final all = diffMetadata(local!, remote, snapshot: readSnapshot(cfg.root));
+    final conflicts = all.where((c) => c.kind == 'conflict').toList();
+    final stale = all.where((c) => c.kind == 'stale').toList();
+    final changes = all.where((c) => c.applies || (force && (c.kind == 'stale' || c.kind == 'conflict'))).toList();
     step('${dryRun ? 'Dry run: ' : ''}store/ → Google Play listing for ${cfg.android!.applicationId}');
+    if (conflicts.isNotEmpty && !force) {
+      for (final c in conflicts) {
+        info('  ${c.describe()}');
+      }
+      throw FrkException('these values changed both in store/ and in Google Play since the last pull, so frk '
+          "won't choose between them. Pull again and redo the local edit, or pass --force to send store/'s "
+          'version.');
+    }
+    if (!force) {
+      for (final c in stale) {
+        info('  ${c.describe()}');
+      }
+    }
     if (changes.isEmpty) {
       info('  Nothing to change.');
       return 0;
@@ -1004,6 +1115,18 @@ Future<int> publishGoogleListingApply(
       await api.writeListing(edit, e.key, e.value, create: newLocales.contains(e.key));
     }
     await api.commitEdit(edit);
+    // Google Play now has these values: record them, so the next diff doesn't
+    // mistake frk's own change for one made in Play Console.
+    final listings = {
+      for (final e in remote.listings.entries) e.key: {...e.value}
+    };
+    for (final e in byLocale.entries) {
+      (listings[e.key] ??= {}).addAll(e.value);
+    }
+    File(p.join(storeRoot(cfg.root), snapshotPath))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(snapshotFile(
+          advanceSnapshot(readSnapshot(cfg.root), local, PlayMetadata({...remote.details, ...details}, listings))));
     info('✓ ${changes.length} change(s) applied to the Google Play listing.');
     return 0;
   });

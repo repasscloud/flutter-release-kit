@@ -83,7 +83,13 @@ All notable changes to this package are documented here. The format follows
   (Google has no other way to read listings), which they say plainly,
   because a new edit cancels one this account has open elsewhere. `apply` sends only the changes, checks
   Google's length limits first, never removes a field or language left out
-  locally, and is confirmed like a production change.
+  locally, and is confirmed like a production change. `pull` also writes
+  each language's newest release notes to `release_notes.txt`, which `upload`
+  sends when `--release-notes` isn't given, and records what Google Play had
+  in `store/google/.last-pull.json`. With that, a value changed in Play
+  Console since the pull is kept rather than undone, and one edited on both
+  sides is refused unless `apply --force`. Fields frk doesn't manage are
+  reported and kept.
 - `frk publish apple auth validate` checks an App Store Connect API key,
   read-only. It signs an ES256 token in memory (never printed) and lists the
   app by `ios.app_store.bundle_id` (or `macos.app_store`). Key IDs come from

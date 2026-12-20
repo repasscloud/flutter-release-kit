@@ -340,25 +340,30 @@ without committing anything.
 ```
 frk publish google listing pull  [--dry-run] [--force]
 frk publish google listing diff  [--json]
-frk publish google listing apply [--dry-run] [--confirm-production <application-id>]
+frk publish google listing apply [--dry-run] [--force] [--confirm-production <application-id>]
 ```
 
 Store listing text kept in the repository under `store/`
 ([publishing.md](publishing.md#store-listing)):
 
 - `pull` copies Google Play's titles, short and full descriptions, video
-  links, default language and contact details into `store/`. It writes only
-  local files. A local file that differs is kept, and listed, unless
-  `--force`.
-- `diff` compares `store/` with Google Play and changes nothing.
+  links, default language and contact details into `store/`, plus the newest
+  release's notes per language (`release_notes.txt`, used by `upload`). It
+  writes only local files: a local file that differs is kept, and listed,
+  unless `--force`. It also records what Google Play had in
+  `store/google/.last-pull.json`, and lists fields frk doesn't manage.
+- `diff` compares `store/` with Google Play and changes nothing. A value
+  changed in Play Console since the last pull is marked `!`: stale if
+  `store/` still has the old value, a conflict if it was edited too.
 - Google offers no way to read listings except inside an edit. So `pull` and
   `diff` open a temporary edit and discard it, and they say so: a new edit
   cancels any other edit open for the same service account, such as an upload
   running elsewhere.
 - `apply` sends only the changes in one edit, after checking Google's length
   limits. A field or language that `store/` leaves out is kept as it is in
-  Google Play, never deleted. A new language needs a title. Listings are
-  public, so `apply` is confirmed like a production change.
+  Google Play, never deleted. A new language needs a title. A stale value is
+  left alone and a conflict is refused, unless `--force`. Listings are public,
+  so `apply` is confirmed like a production change.
 
 ## frk publish google check
 
