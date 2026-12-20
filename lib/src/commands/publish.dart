@@ -487,10 +487,42 @@ String _percent(double fraction) => _pct(fraction * 100);
 
 /// What a track change does, for the plan and the confirmation.
 class TrackChange {
-  TrackChange(this.track, this.releases, this.summary);
+  TrackChange(this.track, this.releases, this.summary) : unchanged = null;
+
+  /// The track already looks as asked (an earlier run got there): nothing to
+  /// change, which makes re-running after an interrupted commit safe.
+  TrackChange.unchanged(this.track, String why)
+      : releases = const [],
+        summary = const [],
+        unchanged = why;
+
   final String track;
   final List<Map<String, Object?>> releases;
   final List<String> summary;
+  final String? unchanged;
+}
+
+/// How [track]'s releases differ from [expected], compared by version codes,
+/// status and rollout fraction: one line per difference, empty when equal.
+List<String> trackDifferences(PlayTrack? track, List<Map<String, Object?>> expected) {
+  final actual = track?.releases ?? const <PlayRelease>[];
+  String key(Iterable<Object?> codes) => ([for (final c in codes) '$c']..sort()).join(',');
+  final byCodes = {for (final r in actual) key(r.versionCodes): r};
+  final diffs = <String>[];
+  for (final e in expected) {
+    final want = PlayRelease.fromJson(e);
+    final got = byCodes.remove(key(want.versionCodes));
+    if (got == null) {
+      diffs.add('missing: ${_describe(want)}');
+    } else if (got.status != want.status ||
+        (want.userFraction != null && ((got.userFraction ?? -1) - want.userFraction!).abs() > 1e-6)) {
+      diffs.add('expected ${_describe(want)}, Google Play shows ${_describe(got)}');
+    }
+  }
+  for (final r in byCodes.values) {
+    diffs.add('unexpected: ${_describe(r)}');
+  }
+  return diffs;
 }
 
 /// Changes [track]: opens an edit, reads the tracks, lets [plan] decide the
@@ -551,6 +583,10 @@ Future<int> _changeTrack({
     }
     edit = await api.insertEdit();
     final change = plan([for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)]);
+    if (change.unchanged != null) {
+      info('${change.unchanged!.substring(0, 1).toUpperCase()}${change.unchanged!.substring(1)} Nothing to change.');
+      return 0;
+    }
     step('Changing the ${change.track} track of $package: $title');
     for (final line in change.summary) {
       info('  $line');
@@ -568,9 +604,49 @@ Future<int> _changeTrack({
       }
     }
     await api.updateTrack(edit, change.track, change.releases);
-    await api.commitEdit(edit, cancelInReview: cancelInReview);
-    committed = true;
-    info('✓ The ${change.track} track is updated.');
+    var dropped = false;
+    try {
+      await api.commitEdit(edit, cancelInReview: cancelInReview);
+      committed = true;
+    } on ApiException catch (e) {
+      // No answer: the commit may or may not have applied. Look below.
+      if (e.statusCode != null) rethrow;
+      dropped = true;
+      info('The connection dropped while committing (${e.message.split('\n').first}); checking the '
+          '${change.track} track…');
+    }
+    // Read the track back through a new, short-lived edit: rollout fractions
+    // and statuses are only visible in an edit. Opening one now costs nothing:
+    // this run's own edit already replaced any other.
+    final check = await api.insertEdit();
+    final List<String> diffs;
+    try {
+      final now = [for (final t in await api.listTracks(check)) PlayTrack.fromJson(t)];
+      diffs = trackDifferences(now.where((t) => t.name == change.track).firstOrNull, change.releases);
+    } finally {
+      try {
+        await api.deleteEdit(check);
+      } on ApiException {
+        // An uncommitted edit expires by itself.
+      }
+    }
+    if (dropped) {
+      if (diffs.isNotEmpty) {
+        throw FrkException('the commit did not go through: the ${change.track} track is unchanged. Running the '
+            'same command again is safe: it reads the track first and changes only what is still needed.');
+      }
+      committed = true;
+    }
+    if (diffs.isNotEmpty) {
+      warn('The ${change.track} track was committed, but Google Play shows it differently from what frk sent:');
+      for (final d in diffs) {
+        info('  $d');
+      }
+      info('Check the track in Play Console before changing it again.');
+      return 1;
+    }
+    info(
+        '✓ The ${change.track} track is updated${dropped ? ' (confirmed on Google Play after the dropped connection)' : ''}.');
     return 0;
   } finally {
     if (edit != null && !committed) {
@@ -612,6 +688,11 @@ TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction 
   switch (action) {
     case RolloutAction.percent:
       final fraction = percent! / 100;
+      if (current.status == 'inProgress' &&
+          current.userFraction != null &&
+          (current.userFraction! - fraction).abs() < 1e-6) {
+        return TrackChange.unchanged(trackName, 'the $trackName rollout is already at ${_percent(fraction)}.');
+      }
       if (current.userFraction != null && fraction < current.userFraction!) {
         throw FrkException('a staged rollout cannot be reduced (it is at ${_percent(current.userFraction!)}); '
             'halt it instead.');
@@ -619,7 +700,9 @@ TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction 
       updated = {...current.raw, 'status': 'inProgress', 'userFraction': fraction};
       summary.add('after: ${current.status == 'halted' ? 'resumed and ' : ''}at ${_percent(fraction)} of users');
     case RolloutAction.halt:
-      if (current.status == 'halted') throw FrkException('the $trackName rollout is already halted.');
+      if (current.status == 'halted') {
+        return TrackChange.unchanged(trackName, 'the $trackName rollout is already halted.');
+      }
       // countryTargeting is allowed only on inProgress releases; dropping it
       // here would widen the rollout to every country when it is resumed.
       if (current.raw['countryTargeting'] != null) {
@@ -629,7 +712,10 @@ TrackChange planRollout(List<PlayTrack> tracks, String trackName, RolloutAction 
       updated = {...current.raw, 'status': 'halted'};
       summary.add('after: halted; users who have it keep it, nobody new gets it');
     case RolloutAction.resume:
-      if (current.status != 'halted') throw FrkException('the $trackName rollout is not halted.');
+      if (current.status != 'halted') {
+        return TrackChange.unchanged(trackName,
+            'the $trackName rollout is not halted: it is in progress at ${_percent(current.userFraction ?? 0)}.');
+      }
       updated = {...current.raw, 'status': 'inProgress'};
       summary.add('after: resumed at ${_percent(current.userFraction ?? 0)} of users');
     case RolloutAction.complete:
@@ -675,6 +761,14 @@ TrackChange planPromote(List<PlayTrack> tracks, String from, String to, {double?
     if (percent != null) 'userFraction': percent / 100,
     if (release.raw['releaseNotes'] != null) 'releaseNotes': release.raw['releaseNotes'],
   };
+  // Already promoted as asked (an earlier run got there): nothing to do.
+  final same = target.releases.where((r) =>
+      ([...r.versionCodes]..sort()).join(',') == ([...release.versionCodes]..sort()).join(',') &&
+      r.status == status &&
+      (percent == null || ((r.userFraction ?? -1) - percent / 100).abs() < 1e-6));
+  if (same.isNotEmpty) {
+    return TrackChange.unchanged(to, 'the $to track already has ${_describe(same.first)}.');
+  }
   // Any single code already on the target is refused: a staged release
   // would otherwise share it with the completed release that is kept.
   final onTarget = {for (final r in target.releases) ...r.versionCodes};
