@@ -6,6 +6,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_release_kit/src/publish/api_client.dart';
+import 'package:flutter_release_kit/src/publish/app_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -18,6 +20,7 @@ const _bundle = 'com.example.demo';
 void main() {
   final hasOpenssl = Process.runSync('which', ['openssl']).exitCode == 0;
   group('frk publish apple auth validate', skip: hasOpenssl ? null : 'openssl not installed', () => _tests());
+  group('App Store Connect tokens', skip: hasOpenssl ? null : 'openssl not installed', () => _unitTests());
 }
 
 void _tests() {
@@ -27,6 +30,8 @@ void _tests() {
   late List<String> requests;
   late String home;
   late (int, Object?) appsRoute;
+  late Map<String, (int, Object?)> cursorRoutes;
+  late Map<String, String> appsHeaders;
   late String privateKey;
   late String publicKey;
 
@@ -52,6 +57,8 @@ void _tests() {
 
     requests = [];
     headers = [];
+    cursorRoutes = {};
+    appsHeaders = {};
     appsRoute = (
       200,
       {
@@ -68,8 +75,14 @@ void _tests() {
     server.listen((req) async {
       requests.add('${req.method} ${req.uri.path}?${Uri.decodeQueryComponent(req.uri.query)}');
       headers.add(req.headers);
-      final route = req.uri.path == '/v1/apps' ? appsRoute : (404, null);
+      final cursor = req.uri.queryParameters['cursor'];
+      final route = req.uri.path != '/v1/apps'
+          ? (404, null)
+          : cursor == null
+              ? appsRoute
+              : cursorRoutes[cursor] ?? (404, null);
       req.response.statusCode = route.$1;
+      appsHeaders.forEach(req.response.headers.set);
       if (route.$2 != null) {
         req.response.headers.contentType = ContentType.json;
         req.response.write(jsonEncode(route.$2));
@@ -206,6 +219,68 @@ void _tests() {
     expect('${r.stdout}${r.stderr}', isNot(contains('eyJhbGciOiJFUzI1NiJ9')));
   });
 
+  Map<String, Object?> app(String id, String bundle) => {
+        'type': 'apps',
+        'id': id,
+        'attributes': {'bundleId': bundle, 'name': 'App $id'}
+      };
+
+  test('follows the next-page link until it finds the exact bundle ID', () async {
+    final base = 'http://127.0.0.1:${server.port}';
+    appsRoute = (
+      200,
+      {
+        'data': [app('1', '$_bundle.widget')],
+        'links': {'next': '$base/v1/apps?cursor=p2&limit=200'}
+      }
+    );
+    cursorRoutes = {
+      'p2': (
+        200,
+        {
+          'data': [app('6450000001', _bundle)],
+        }
+      )
+    };
+    final r = await validate();
+    expect(r.exitCode, 0, reason: output(r));
+    expect('${r.stdout}', contains('can read App 6450000001'));
+    expect(requests, hasLength(2));
+    expect(requests.last, contains('cursor=p2'));
+    expect(headers.map((h) => h.value('authorization')).toSet(), hasLength(1),
+        reason: 'one token, reused while it is fresh');
+  });
+
+  test('never sends the token to a next-page link on another host', () async {
+    appsRoute = (
+      200,
+      {
+        'data': [app('1', '$_bundle.widget')],
+        'links': {'next': 'https://evil.example/v1/apps?cursor=p2'}
+      }
+    );
+    final r = await validate();
+    expect(r.exitCode, 1);
+    expect('${r.stdout}', contains('next-page link to another address'), reason: output(r));
+    expect(requests, hasLength(1));
+  });
+
+  test('rate limiting is retried, then explained', () async {
+    appsRoute = (
+      429,
+      {
+        'errors': [
+          {'status': '429', 'code': 'RATE_LIMIT_EXCEEDED', 'detail': 'slow down'}
+        ]
+      }
+    );
+    appsHeaders = {'retry-after': '0'};
+    final r = await validate();
+    expect(r.exitCode, 1);
+    expect(requests.length, greaterThan(1), reason: 'retried before giving up');
+    expect('${r.stdout}', contains('frk already waited and retried'), reason: output(r));
+  });
+
   test('setup problems are reported before contacting Apple', () async {
     // Half the environment variables.
     var r = await validate([], {'APP_STORE_CONNECT_KEY_ID': _keyId});
@@ -243,6 +318,36 @@ void _tests() {
     s.write('release.yaml', 'app: demo\ntargets: [web, ios]\nios:\n  app_store:\n    key: x\n');
     r = s.frk(['publish', 'apple', 'auth', 'validate']);
     expect('${r.stderr}', contains("unknown"));
+  });
+}
+
+/// Token caching and hints, without a server.
+void _unitTests() {
+  late Directory dir;
+  late AscKey key;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('frk-asc-unit');
+    final f = File(p.join(dir.path, 'AuthKey_$_keyId.p8'));
+    Process.runSync('openssl', ['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', f.path]);
+    Process.runSync('chmod', ['600', f.path]);
+    key = AscKey.load(keyId: _keyId, issuerId: _issuer, keyPath: f.path, source: 'test');
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  test('bearer reuses a token until a minute before it expires', () {
+    final t0 = DateTime.utc(2026, 12, 21, 9);
+    final first = key.bearer(t0);
+    expect(key.bearer(t0.add(const Duration(minutes: 18, seconds: 59))), first);
+    final second = key.bearer(t0.add(const Duration(minutes: 19)));
+    expect(second, isNot(first), reason: 'refreshed with a minute to spare');
+    final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(second.split('.')[1])))) as Map;
+    expect(claims['iat'], t0.add(const Duration(minutes: 19)).millisecondsSinceEpoch ~/ 1000);
+    expect(key.bearer(t0.add(const Duration(minutes: 30))), second, reason: 'cached from its own sign time');
+  });
+
+  test('a network failure gets its own advice', () {
+    expect(
+        ascHint(ApiException('reading apps failed: no answer in time')), contains("couldn't reach App Store Connect"));
   });
 }
 

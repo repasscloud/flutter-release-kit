@@ -37,6 +37,9 @@ class AscKey {
   final String source;
   final SigningKey _key;
 
+  String? _cached;
+  DateTime? _cachedExpiry;
+
   static AscKey load({required String keyId, required String issuerId, String? keyPath, required String source}) {
     if (!RegExp(r'^[A-Z0-9]{8,12}$').hasMatch(keyId)) {
       throw FrkException('$keyId is not an App Store Connect key ID (10 letters and digits, from Users and Access → '
@@ -62,7 +65,26 @@ class AscKey {
     return AscKey._(keyId, issuerId, path, source, key);
   }
 
-  /// A token for the API: ES256, valid for 20 minutes (Apple's maximum).
+  /// How long before a token's expiry [bearer] signs a new one, so a request
+  /// never leaves with a token that expires on the way.
+  static const refreshMargin = Duration(minutes: 1);
+
+  /// A token for the next request: the one signed earlier while it has more
+  /// than [refreshMargin] left, otherwise a new one. Kept in memory only.
+  String bearer(DateTime now) {
+    final expiry = _cachedExpiry;
+    if (_cached != null && expiry != null && now.toUtc().isBefore(expiry.subtract(refreshMargin))) return _cached!;
+    final token = this.token(now);
+    final iat = now.toUtc().millisecondsSinceEpoch ~/ 1000;
+    _cached = token;
+    _cachedExpiry = DateTime.fromMillisecondsSinceEpoch((iat + tokenLifetime.inSeconds) * 1000, isUtc: true);
+    return token;
+  }
+
+  /// Apple's maximum token lifetime.
+  static const tokenLifetime = Duration(minutes: 20);
+
+  /// A new token for the API: ES256, valid for [tokenLifetime].
   String token(DateTime now) {
     final iat = now.toUtc().millisecondsSinceEpoch ~/ 1000;
     return _key.jwt({
@@ -71,7 +93,7 @@ class AscKey {
     }, {
       'iss': issuerId,
       'iat': iat,
-      'exp': iat + 1200,
+      'exp': iat + tokenLifetime.inSeconds,
       'aud': 'appstoreconnect-v1',
     });
   }
@@ -125,10 +147,13 @@ AscKey resolveAscKey({String? team}) {
 
 /// What to do about a failed App Store Connect call.
 String ascHint(ApiException e) => switch (e.statusCode) {
+      null => "frk couldn't reach App Store Connect: check the network connection, a proxy or VPN, and that "
+          'api.appstoreconnect.apple.com is not blocked.',
       401 => 'Apple refused the token: the key may be revoked, the issuer ID may be wrong (it is not the Team ID), '
           "or this computer's clock may be off.",
       403 => "The key's role does not allow this. Submitting for review needs App Manager or Admin.",
-      429 => 'App Store Connect is rate-limiting requests; try again in a while.',
+      429 => 'App Store Connect is rate-limiting requests (frk already waited and retried); try again in an hour. '
+          'The limit is per key, so another tool using the same key counts too.',
       _ => 'Try again later; if it keeps failing, check https://developer.apple.com/system-status/.',
     };
 
@@ -141,21 +166,46 @@ class AscCheck {
   Map<String, Object?> toJson() => {'check': name, 'ok': ok, 'message': message};
 }
 
+/// The most pages of apps [validateAscAccess] reads (200 apps each).
+const ascMaxPages = 25;
+
 /// Signs a token and reads the app (or any app) with it. Read-only.
+///
+/// With [bundleId], it follows `links.next` until it finds that exact bundle
+/// ID, for at most [ascMaxPages] pages, and only to the API's own host: the
+/// token is never sent anywhere else.
 Future<List<AscCheck>> validateAscAccess(AscKey key, String? bundleId, ApiClient client,
     {Uri? base, DateTime Function()? clock}) async {
   final checks = [AscCheck('credentials', true, 'key ${key.keyId} (${key.source}: ${key.path})')];
-  final token = key.token((clock ?? DateTime.now)());
-  final url = (base ?? ascApiBase()).resolve('v1/apps').replace(queryParameters: {
+  final now = clock ?? DateTime.now;
+  final api = base ?? ascApiBase();
+  Uri? url = api.resolve('v1/apps').replace(queryParameters: {
     if (bundleId != null) 'filter[bundleId]': bundleId,
     'fields[apps]': 'bundleId,name',
     'limit': bundleId == null ? '1' : '200',
   });
   try {
-    final r = await client
-        .send('GET', url, what: 'reading apps from App Store Connect', headers: {'Authorization': 'Bearer $token'});
-    checks.add(AscCheck('sign-in', true, 'App Store Connect accepted key ${key.keyId}'));
-    final apps = [for (final a in (r.json['data'] as List?) ?? const []) a as Map];
+    final apps = <Map>[];
+    String? stopped;
+    for (var page = 1; url != null; page++) {
+      final r = await client.send('GET', url,
+          what: 'reading apps from App Store Connect', headers: {'Authorization': 'Bearer ${key.bearer(now())}'});
+      if (page == 1) checks.add(AscCheck('sign-in', true, 'App Store Connect accepted key ${key.keyId}'));
+      apps.addAll([for (final a in (r.json['data'] as List?) ?? const []) a as Map]);
+      if (bundleId == null || apps.any((a) => (a['attributes'] as Map?)?['bundleId'] == bundleId)) break;
+      final next = (r.json['links'] as Map?)?['next'];
+      if (next is! String || next.isEmpty) break;
+      final nextUrl = Uri.tryParse(next);
+      if (nextUrl == null || nextUrl.scheme != api.scheme || nextUrl.host != api.host || nextUrl.port != api.port) {
+        stopped = 'App Store Connect sent a next-page link to another address, which frk did not follow';
+        break;
+      }
+      if (page == ascMaxPages) {
+        stopped = 'frk stopped after $ascMaxPages pages of apps';
+        break;
+      }
+      url = nextUrl;
+    }
     if (bundleId == null) {
       checks.add(AscCheck(
           'app access',
@@ -169,8 +219,10 @@ Future<List<AscCheck>> validateAscAccess(AscKey key, String? bundleId, ApiClient
           ? AscCheck(
               'app access',
               false,
-              'App Store Connect has no app with bundle ID $bundleId that this key can see. Create the app record in '
-                  'App Store Connect (My Apps → +) first.')
+              stopped != null
+                  ? '$stopped before finding bundle ID $bundleId.'
+                  : 'App Store Connect has no app with bundle ID $bundleId that this key can see. Create the app '
+                      'record in App Store Connect (My Apps → +) first.')
           : AscCheck('app access', true,
               'can read ${(match['attributes'] as Map)['name']} ($bundleId, Apple ID ${match['id']})'));
     }

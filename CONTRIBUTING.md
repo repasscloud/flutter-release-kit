@@ -57,6 +57,18 @@ dart test
 The first `dart test` compiles frk into `.dart_tool/frk-test/` for the
 end-to-end tests. Later runs recompile only when a source file changed.
 
+### Live tests
+
+`test/live/` checks frk against the real store APIs with your own
+credentials. Every live test is skipped unless its `FRK_LIVE_*` variable is
+set, CI never sets them, and they only read unless the test's comment says
+otherwise:
+
+```sh
+FRK_LIVE_ASC=1 FRK_LIVE_ASC_TEAM=acme FRK_LIVE_ASC_BUNDLE_ID=com.example.app \
+  dart test test/live/app_store_live_test.dart
+```
+
 ## Making a change
 
 - Read [doc/architecture.md](doc/architecture.md) for the layout and the rules

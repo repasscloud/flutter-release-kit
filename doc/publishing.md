@@ -184,9 +184,16 @@ frk can check that your App Store Connect API key works.
 ### What `auth validate` checks
 
 frk signs a 20-minute ES256 token in memory and lists apps with it, filtered to
-`bundle_id` when one is set. Nothing in App Store Connect changes. The token
-and the private key are never printed. frk refuses a key file that other users
-can read.
+`bundle_id` when one is set. It reuses the token until a minute before it
+expires, then signs a new one, and follows App Store Connect's next-page links
+(up to 25 pages of 200 apps) until it finds that exact bundle ID. It follows
+links only to App Store Connect's own address, so the token goes nowhere else.
+Nothing in App Store Connect changes. The token and the private key are never
+printed. frk refuses a key file that other users can read.
+
+Rate limits are retried with Apple's `Retry-After`, then reported; the limit
+is per key, so other tools using the same key count too. A network failure is
+reported as such, separately from a refused key.
 
 A pass shows that the key works and can see the app. Whether it may submit for
 review depends on its role, which the API doesn't report. If Apple refuses the
