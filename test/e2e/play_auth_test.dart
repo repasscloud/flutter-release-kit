@@ -618,6 +618,28 @@ void _tests() {
       ]);
     });
 
+    test('without --release-notes, the notes in store/ go with the upload in every language', () async {
+      s.write('store/store.yaml', 'schema_version: 1\n');
+      s.write('store/google/en-US/release_notes.txt', 'Faster start-up.\n');
+      s.write('store/google/de-DE/release_notes.txt', 'Schnellerer Start.\n');
+      var r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('de-DE (18 characters), en-US (16 characters), from store/google'));
+      expect(
+          (trackUpdate('internal')['releases'] as List).single,
+          containsPair('releaseNotes', [
+            {'language': 'de-DE', 'text': 'Schnellerer Start.'},
+            {'language': 'en-US', 'text': 'Faster start-up.'},
+          ]));
+
+      requests.clear();
+      s.write('store/google/en-US/release_notes.txt', '${'x' * 501}\n');
+      r = await run(['publish', 'google', 'upload', tag, '--yes']);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('501 characters, Google Play allows 500'), reason: output(r));
+      expect(requests, isEmpty, reason: 'refused before contacting Play');
+    });
+
     test('production needs --confirm-production with the application ID; --yes is not enough', () async {
       var r = await run(['publish', 'google', 'upload', tag, '--track', 'production', '--yes']);
       expect(r.exitCode, isNot(0));
@@ -1447,6 +1469,113 @@ void _tests() {
         expect('${r.stderr}', contains('store/store.yaml does not exist'), reason: '$args');
       }
       expect(requests, isEmpty);
+    });
+
+    test('pull writes the newest release notes per language and a snapshot; diff then shows nothing', () async {
+      routes['GET $edits/edit-1/tracks'] = (
+        200,
+        {
+          'tracks': [
+            {
+              'track': 'production',
+              'releases': [
+                {
+                  'name': '1.0.0',
+                  'versionCodes': ['6'],
+                  'status': 'completed',
+                  'releaseNotes': [
+                    {'language': 'en-US', 'text': 'Old notes.'}
+                  ]
+                }
+              ]
+            },
+            {
+              'track': 'internal',
+              'releases': [
+                {
+                  'name': '1.1.0',
+                  'versionCodes': ['8'],
+                  'status': 'completed',
+                  'releaseNotes': [
+                    {'language': 'en-US', 'text': 'Faster start-up.'},
+                    {'language': 'fr-FR', 'text': 'Démarrage plus rapide.'}
+                  ]
+                }
+              ]
+            },
+          ]
+        }
+      );
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(store('google/en-US/release_notes.txt'), 'Faster start-up.\n');
+      expect(store('google/fr-FR/release_notes.txt'), 'Démarrage plus rapide.\n');
+      expect('${r.stdout}', contains('Release notes come from 1.1.0 (version code 8) on the internal track'));
+      final snapshot = jsonDecode(store('google/.last-pull.json')) as Map;
+      expect((snapshot['values'] as Map).keys, containsAll(['details/contactEmail', 'en-US/title', 'fr-FR/title']));
+      expect(store('google/.last-pull.json'), isNot(contains('Demo')), reason: 'hashes, not the text again');
+
+      r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty, reason: 'release notes are not listing changes');
+      expect(wrote(), isFalse);
+    });
+
+    test('a value changed in Play Console since the pull is kept, not undone', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
+      (listings[0] as Map)['title'] = 'Demo (edited in Play Console)';
+
+      var r = await run(['publish', 'google', 'listing', 'diff']);
+      expect('${r.stdout}', contains('! en-US title: changed in Google Play since the last pull (kept)'),
+          reason: output(r));
+      expect('${r.stdout}', contains('No changes to apply'));
+
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(wrote(), isFalse, reason: 'store/ still holds the pulled value, so nothing is sent');
+    });
+
+    test('a value edited both here and in Play Console is refused unless --force', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
+      (listings[0] as Map)['title'] = 'Theirs';
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');
+
+      var r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, isNot(0));
+      expect('${r.stdout}', contains('changed both here and in Google Play'), reason: output(r));
+      expect('${r.stderr}', contains('--force'));
+      expect(wrote(), isFalse);
+
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package, '--force']);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/listings/en-US')).split(' body=').last;
+      expect(jsonDecode(sent), {'language': 'en-US', 'title': 'Mine'});
+
+      // Google Play now has "Mine": the snapshot says so, so diff is quiet.
+      (listings[0] as Map)['title'] = 'Mine';
+      r = await run(['publish', 'google', 'listing', 'diff', '--json']);
+      expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty, reason: output(r));
+    });
+
+    test('fields frk does not manage are reported and kept; a language missing locally is untouched', () async {
+      final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
+      (listings[0] as Map)['promoText'] = 'Now with more demo';
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('Not managed by frk, so kept in Google Play as they are: en-US promoText'));
+      expect(store('google/en-US/listing.yaml'), isNot(contains('promo')));
+
+      Directory(p.join(s.repo, 'store/google/fr-FR')).deleteSync(recursive: true);
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Demo 2"\n');
+      r = await run(['publish', 'google', 'listing', 'diff']);
+      expect('${r.stdout}', contains('= en-US promoText: not managed by frk (kept)'), reason: output(r));
+      expect('${r.stdout}', contains('= fr-FR: this language is only in Google Play (kept)'));
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/listings/en-US')).split(' body=').last;
+      expect(jsonDecode(sent), {'language': 'en-US', 'title': 'Demo 2'});
+      expect(requests.where((q) => q.contains('fr-FR')), isEmpty);
     });
 
     test('a new language without a title is refused', () async {

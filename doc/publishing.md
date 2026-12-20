@@ -89,6 +89,8 @@ store/store.yaml                           schema_version: 1
 store/google/details.yaml                  default_language, contact_email, contact_phone, contact_website
 store/google/<language>/listing.yaml       title (30), short_description (80), video
 store/google/<language>/full_description.txt   up to 4000 characters
+store/google/<language>/release_notes.txt      "What's new" for the next upload, up to 500
+store/google/.last-pull.json                   what Google Play had at the last pull (commit it)
 ```
 
 ```sh
@@ -101,7 +103,24 @@ A field or language missing from `store/` is not managed by frk, so its
 Google Play value is kept. To stop managing something, delete it locally;
 nothing is removed remotely. To remove the optional contact website or phone
 from Google Play, set it to `""`. Text files end with one newline that is not part
-of the value. Screenshots and graphics are not handled yet (#22).
+of the value. Screenshots and graphics are not handled yet (#22). Listing
+fields frk doesn't manage are reported by `pull` and `diff` and kept as they
+are.
+
+Release notes belong to a release, not the listing. `pull` fills
+`release_notes.txt` from the newest release on any track, as a starting
+point. `upload` sends every language's file when `--release-notes` isn't
+given, and `promote` keeps the release's own notes. `diff` and `apply` don't
+touch release notes.
+
+`.last-pull.json` holds hashes (not the text) of what Google Play had at the
+last `pull` or `apply`. With it, `diff` marks a value that was changed in
+Play Console since then with `!`:
+
+- **Stale** (`store/` still has the old value): `apply` leaves it alone
+  instead of undoing the change. `pull` again to take it.
+- **Conflict** (`store/` was edited too): `apply` refuses, until you pull and
+  redo the edit, or pass `--force` to send `store/`'s version.
 
 ### Before the first release
 

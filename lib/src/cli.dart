@@ -513,7 +513,10 @@ class PublishGoogleUploadCommand extends FrkCommand {
       ..addOption('rollout',
           valueHelp: 'percent', help: 'Staged rollout to this percentage of users (above 0, below 100).')
       ..addFlag('draft', negatable: false, help: 'Upload as a draft release, to finish in Play Console.')
-      ..addOption('release-notes', valueHelp: 'file', help: "What's new: a text file of up to 500 characters.")
+      ..addOption('release-notes',
+          valueHelp: 'file',
+          help:
+              "What's new: a text file of up to 500 characters (default: every store/google/<language>/release_notes.txt).")
       ..addOption('language', defaultsTo: 'en-US', valueHelp: 'code', help: 'Language of --release-notes.')
       ..addFlag('changes-not-sent-for-review',
           negatable: false, help: 'Commit without sending for review (when Play Console asks for it).')
@@ -694,6 +697,9 @@ class PublishGoogleListingApplyCommand extends FrkCommand {
     argParser
       ..addOption('credentials', valueHelp: 'key.json', help: 'Service-account key to use.')
       ..addFlag('dry-run', negatable: false, help: 'Show the changes; make none.')
+      ..addFlag('force',
+          negatable: false,
+          help: "Also send values changed in Google Play since the last pull (store/'s version wins).")
       ..addOption('confirm-production',
           valueHelp: 'application-id', help: "Confirm without being asked (the app's ID); listings are public.");
   }
@@ -707,7 +713,8 @@ class PublishGoogleListingApplyCommand extends FrkCommand {
     return publishGoogleListingApply(
         credentials: args.option('credentials'),
         dryRun: args.flag('dry-run'),
-        confirmProduction: args.option('confirm-production'));
+        confirmProduction: args.option('confirm-production'),
+        force: args.flag('force'));
   }
 }
 
