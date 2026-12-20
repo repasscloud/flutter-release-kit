@@ -1134,7 +1134,7 @@ Future<int> publishGoogleListingApply(
 
 /// One line of `frk publish google check`.
 class PlayCheckItem {
-  PlayCheckItem(this.kind, this.id, this.status, this.message);
+  PlayCheckItem(this.kind, this.id, this.status, this.message, {this.source, this.task});
 
   /// `input` (something frk needs locally) or `console` (a Play Console task).
   final String kind;
@@ -1144,11 +1144,30 @@ class PlayCheckItem {
   final String status;
   final String message;
 
-  Map<String, Object?> toJson() => {'kind': kind, 'id': id, 'status': status, 'message': message};
+  /// For a recorded console task: attested or validated (see
+  /// [playAnswerSources]).
+  final String? source;
+  final PlayManualTask? task;
+
+  Map<String, Object?> toJson() => {
+        'kind': kind,
+        'id': id,
+        'status': status,
+        'message': message,
+        if (source != null) 'source': source,
+        if (task != null) ...task!.toJson(),
+      };
 }
 
-/// Reads store/google/answers.yaml: task id → (status, matrix version).
-Map<String, ({String status, int matrix})> _readAnswers(String path, List<String> warnings) {
+/// A recorded answer from store/google/answers.yaml.
+typedef PlayAnswer = ({String status, int matrix, String source, String? value});
+
+/// Reads store/google/answers.yaml: task id → the developer's record.
+///
+/// Strict on purpose: a missing task is outstanding, and anything that isn't
+/// exactly `done` or `not_applicable` (an explicit `false`, `yes`, an empty
+/// value) is refused rather than guessed at.
+Map<String, PlayAnswer> _readAnswers(String path, List<String> warnings) {
   final file = File(path);
   if (!file.existsSync()) return {};
   final Object? doc;
@@ -1158,29 +1177,51 @@ Map<String, ({String status, int matrix})> _readAnswers(String path, List<String
     throw FrkException('$path: ${e.message}');
   }
   if (doc == null) return {};
-  if (doc is! YamlMap || doc['schema_version'] != 1) {
-    throw FrkException('$path must be a mapping with schema_version: 1.');
+  if (doc is! YamlMap) throw FrkException('$path must be a mapping with schema_version: 1.');
+  final version = doc['schema_version'];
+  if (version is int && version > 1) {
+    throw FrkException('$path has schema_version $version, written by a newer frk. Update frk (this one reads '
+        "version 1), so the record isn't misread.");
   }
+  if (version != 1) throw FrkException('$path must be a mapping with schema_version: 1.');
   final tasks = doc['tasks'];
   if (tasks == null) return {};
   if (tasks is! YamlMap) throw FrkException('$path: tasks must be a mapping.');
-  final known = {for (final t in playManualTasks) t.id};
-  final out = <String, ({String status, int matrix})>{};
+  final known = {for (final t in playManualTasks) t.id: t};
+  final out = <String, PlayAnswer>{};
   for (final e in tasks.entries) {
     final id = '${e.key}';
     final v = e.value;
-    if (!known.contains(id)) {
+    final task = known[id];
+    if (task == null) {
       warnings.add("$path: '$id' is not a task in capability matrix $playMatrixVersion; it is ignored.");
       continue;
     }
     if (v is! YamlMap || v['status'] is! String || v['matrix'] is! int) {
-      throw FrkException('$path: tasks.$id needs status (done or not_applicable) and matrix (a number).');
+      throw FrkException('$path: tasks.$id needs status (done or not_applicable) and matrix (a number). '
+              '${v is bool || (v is YamlMap && v['status'] is bool) ? 'true/false is not a status: frk never reads an answer into it.' : ''}'
+          .trim());
+    }
+    for (final k in v.keys) {
+      if (!{'status', 'matrix', 'value', 'note'}.contains('$k')) {
+        throw FrkException("$path: tasks.$id: unknown setting '$k'. Allowed: status, matrix, value, note.");
+      }
     }
     final status = v['status'] as String;
     if (status != 'done' && status != 'not_applicable') {
       throw FrkException("$path: tasks.$id status must be done or not_applicable, not '$status'.");
     }
-    out[id] = (status: status, matrix: v['matrix'] as int);
+    final value = v['value'];
+    var source = 'attested';
+    if (value != null) {
+      if (task.value == null) throw FrkException('$path: tasks.$id takes no value; frk could not check it.');
+      if (value is! String || !RegExp(r'^https://[^\s/]+\.[^\s]+$').hasMatch(value)) {
+        throw FrkException(
+            '$path: tasks.$id value must be an https:// address (got ${value is String ? value : value.runtimeType}).');
+      }
+      source = 'validated';
+    }
+    out[id] = (status: status, matrix: v['matrix'] as int, source: source, value: value as String?);
   }
   return out;
 }
@@ -1249,14 +1290,16 @@ int publishGoogleCheck({String? credentials, required bool json}) {
         : a.matrix < playMatrixVersion
             ? 'stale'
             : a.status;
+    final by = a == null ? '' : (a.source == 'validated' ? ' (your record; value checked by frk)' : ' (your record)');
     final message = switch (status) {
-      'outstanding' => '${task.title}: in Play Console, ${task.consolePath}',
+      'outstanding' => '${task.title}: in Play Console, ${task.consolePath}'
+          '${task.condition == null ? '' : ' (only if ${task.condition})'}',
       'stale' => '${task.title}: recorded against matrix ${a!.matrix}; check it again in Play Console '
           '(${task.consolePath})',
-      'not_applicable' => '${task.title}: not applicable (your record)',
-      _ => '${task.title}: done (your record)',
+      'not_applicable' => '${task.title}: not applicable$by',
+      _ => '${task.title}: done$by',
     };
-    items.add(PlayCheckItem('console', task.id, status, message));
+    items.add(PlayCheckItem('console', task.id, status, message, source: a?.source, task: task));
   }
 
   final blocking = items.where((i) => i.status == 'blocking').length;
@@ -1267,6 +1310,7 @@ int publishGoogleCheck({String? credentials, required bool json}) {
       'provider': 'google-play',
       'package': android.applicationId,
       'matrix_version': playMatrixVersion,
+      'matrix_checked': playMatrixChecked,
       'blocking': blocking,
       'outstanding': outstanding,
       'items': [for (final i in items) i.toJson()],
@@ -1286,7 +1330,8 @@ int publishGoogleCheck({String? credentials, required bool json}) {
       warn(w);
     }
     info('\n$blocking blocking, $outstanding Play Console task(s) outstanding. Record a task you have done in '
-        'store/google/answers.yaml (see doc/play-capabilities.md). frk cannot confirm these with Google.');
+        'store/google/answers.yaml (see doc/play-capabilities.md). These are your records: no Play Console task '
+        "can be confirmed through Google's API today.");
   }
   return blocking == 0 && outstanding == 0 ? 0 : 1;
 }
