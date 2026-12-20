@@ -624,7 +624,7 @@ Written to `dist/vX.Y.Z/` by every release:
 ```json
 {
   "schemaVersion": 1,
-  "tool": {"name": "frk", "version": "0.2.0"},
+  "tool": {"name": "frk", "version": "0.3.0"},
   "app": "my-app",
   "version": "1.4.0",
   "build": 13,

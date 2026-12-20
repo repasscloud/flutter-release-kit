@@ -9,8 +9,11 @@ ask for, with `frk publish <provider>`:
 - credentials come from the frk store ([storage.md](storage.md)) or, on CI,
   environment variables, and never reach the output.
 
-What is available now, and what is coming in 0.3.0, is tracked in milestone
-[v0.3.0](https://github.com/repasscloud/flutter-release-kit/milestones).
+In 0.3.0, Google Play is covered: uploads, promotion, staged rollouts, the
+store listing text and release notes, and a readiness check. App Store
+Connect has an access check; uploads arrive in 0.4.0. Screenshots and
+graphics are not handled yet (#22). For the release steps around these
+commands, see [RELEASING.md, part 6](RELEASING.md#part-6--uploading-to-google-play).
 
 ## Google Play
 

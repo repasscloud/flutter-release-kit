@@ -738,6 +738,33 @@ frk install v1.0.0 "Pixel 9"         # the exact .aab, signed with your upload k
 
 ## Part 6 – Uploading to Google Play
 
+You can do every release step below in Play Console by hand, or let frk do
+the repeatable parts from the command line. The first-time steps (creating
+the app, the app signing choice, the closed test and the App content
+declarations) stay in Play Console either way, because Google's API can't do
+them.
+
+### 6.0 From the command line: `frk publish google`
+
+Once a service account is set up ([publishing.md](publishing.md#google-play)),
+these replace 6.3 and 6.4:
+
+```sh
+frk publish google check                       # offline: what is still needed (6.5)
+frk publish google upload --dry-run            # read-only: verify the bundle, show the plan
+frk publish google upload                      # dist/vX.Y.Z/*.aab to the internal track
+frk publish google promote --from internal --to production --rollout 10
+frk publish google rollout --percent 50
+frk publish google listing pull                # store listing and release notes into store/
+```
+
+`upload` checks the bundle against the release record (SHA-256, version code)
+before it sends anything, resumes an interrupted upload, and is safe to run
+again. Release notes come from `store/google/<language>/release_notes.txt`,
+or `--release-notes`. Every change supports `--dry-run`, and production needs
+a second confirmation. frk never pushes git. See
+[publishing.md](publishing.md) for the full guide.
+
 ### 6.1 First time only: create the app
 
 1. Go to https://play.google.com/console and sign in to your developer
@@ -849,7 +876,11 @@ Check your account's dashboard; Google shows exactly what it requires.
 website.
 
 It helps to keep drafts of these answers, and the store images, in each app's
-`docs/` folder so the next update is quick.
+`docs/` folder so the next update is quick. `frk publish google check` lists
+the ones still outstanding, and you can record those you have done in
+`store/google/answers.yaml` ([play-capabilities.md](play-capabilities.md)).
+The listing text can live in `store/` and be sent with `frk publish google
+listing apply`; screenshots and graphics are still uploaded by hand.
 
 ---
 
