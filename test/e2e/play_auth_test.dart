@@ -1558,6 +1558,42 @@ void _tests() {
       expect((jsonDecode('${r.stdout}') as Map)['changes'], isEmpty, reason: output(r));
     });
 
+    test('a skipped Play Console change stays protected on the next apply too', () async {
+      // Regression: the first apply moved the skipped title's baseline to the
+      // new remote value, so the second apply sent the old title back.
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
+      (listings[0] as Map)['title'] = 'Console title';
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml'))
+          .writeAsStringSync('title: "Demo"\nshort_description: "A better demo"\n');
+
+      var r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      final sent = requests.singleWhere((q) => q.startsWith('PATCH $edits/edit-1/listings/en-US')).split(' body=').last;
+      expect(jsonDecode(sent), {'language': 'en-US', 'shortDescription': 'A better demo'});
+      (listings[0] as Map)['shortDescription'] = 'A better demo';
+
+      requests.clear();
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('! en-US title: changed in Google Play since the last pull (kept)'));
+      expect(wrote(), isFalse, reason: 'the old title is never sent back');
+    });
+
+    test('a pull that keeps a local file keeps its baseline, so the conflict is still caught', () async {
+      expect((await run(['publish', 'google', 'listing', 'pull'])).exitCode, 0);
+      File(p.join(s.repo, 'store/google/en-US/listing.yaml')).writeAsStringSync('title: "Mine"\n');
+      final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
+      (listings[0] as Map)['title'] = 'Theirs';
+      var r = await run(['publish', 'google', 'listing', 'pull']);
+      expect(r.exitCode, 1, reason: 'the local file is kept');
+
+      r = await run(['publish', 'google', 'listing', 'apply', '--confirm-production', _package]);
+      expect(r.exitCode, isNot(0), reason: output(r));
+      expect('${r.stdout}', contains('changed both here and in Google Play'));
+      expect(wrote(), isFalse);
+    });
+
     test('fields frk does not manage are reported and kept; a language missing locally is untouched', () async {
       final listings = (routes['GET $edits/edit-1/listings']!.$2 as Map)['listings'] as List;
       (listings[0] as Map)['promoText'] = 'Now with more demo';

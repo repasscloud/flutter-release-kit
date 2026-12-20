@@ -220,6 +220,35 @@ Map<String, String> metadataSnapshot(PlayMetadata m) => {
           if (managedListingFields.contains(f.key)) '${l.key}/${f.key}': _hash(f.value),
     };
 
+/// The next snapshot: a field's baseline moves to Google Play's value only
+/// when store/ and Google Play now agree on it (just pulled, just applied, or
+/// already equal). Any other field keeps its earlier baseline, so a Play
+/// Console change that frk skipped or kept stays visible as stale or a
+/// conflict until it is really settled.
+Map<String, String> advanceSnapshot(Map<String, String>? previous, PlayMetadata local, PlayMetadata remote) {
+  final next = {...?previous};
+  void settle(String key, String? l, String? r) {
+    if (r == null) {
+      // Absent in Google Play: settled when store/ has nothing either (or ""
+      // for a cleared optional detail).
+      if (l == null || l.isEmpty) next.remove(key);
+    } else if (l == r) {
+      next[key] = _hash(r);
+    }
+  }
+
+  for (final f in detailKeys.keys) {
+    settle('details/$f', local.details[f], remote.details[f]);
+  }
+  final languages = {...local.listings.keys, ...remote.listings.keys};
+  for (final lang in languages) {
+    for (final f in managedListingFields) {
+      settle('$lang/$f', local.listings[lang]?[f], remote.listings[lang]?[f]);
+    }
+  }
+  return next;
+}
+
 /// The snapshot file's content.
 String snapshotFile(Map<String, String> snapshot) => '${const JsonEncoder.withIndent('  ').convert({
           'schema': 1,

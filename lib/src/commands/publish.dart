@@ -936,6 +936,13 @@ Future<T> _withMetadata<T>(String? credentials, ApiClient? client,
 /// Writes only local files; a local file that differs is kept unless --force.
 Future<int> publishGoogleListingPull({String? credentials, required bool dryRun, required bool force}) =>
     _withMetadata(credentials, null, (api, edit, remote, cfg, _) async {
+      // store/ as it is now, to know which values a kept file still holds.
+      PlayMetadata? before;
+      try {
+        before = readLocalMetadata(cfg.root);
+      } on FrkException {
+        before = null;
+      }
       final notes = newestReleaseNotes([for (final t in await api.listTracks(edit)) PlayTrack.fromJson(t)]);
       final files = metadataFiles(remote, releaseNotes: notes.notes);
       final conflicts = <String>[];
@@ -971,14 +978,37 @@ Future<int> publishGoogleListingPull({String? credentials, required bool dryRun,
           final f = File(p.join(cfg.root, w))..parent.createSync(recursive: true);
           f.writeAsStringSync(files[w]!);
         }
-        // What Google Play had, so diff and apply can tell its later changes
-        // from local edits. Written even when local files were kept.
+        // What Google Play had, for the values store/ now matches; a kept
+        // file's fields keep their earlier baseline (see advanceSnapshot).
         File(p.join(storeRoot(cfg.root), snapshotPath))
           ..parent.createSync(recursive: true)
-          ..writeAsStringSync(snapshotFile(metadataSnapshot(remote)));
+          ..writeAsStringSync(
+              snapshotFile(advanceSnapshot(readSnapshot(cfg.root), _afterPull(remote, before, writes), remote)));
       }
       return conflicts.isEmpty ? 0 : 1;
     });
+
+/// store/'s values after a pull: Google Play's for every file written, and
+/// [before]'s for every other file (kept, or already identical).
+PlayMetadata _afterPull(PlayMetadata remote, PlayMetadata? before, List<String> written) {
+  bool wrote(String file) => written.contains(file);
+  final details = wrote('store/google/details.yaml') ? {...remote.details} : {...?before?.details};
+  final listings = <String, Map<String, String>>{};
+  for (final lang in {...remote.listings.keys, ...?before?.listings.keys}) {
+    final r = remote.listings[lang] ?? const <String, String>{};
+    final b = before?.listings[lang] ?? const <String, String>{};
+    final listing = 'store/google/$lang/listing.yaml';
+    final full = 'store/google/$lang/$fullDescriptionFile';
+    final fromListing = wrote(listing) ? r : b;
+    final fromFull = wrote(full) ? r : b;
+    listings[lang] = {
+      for (final k in listingKeys.keys)
+        if (fromListing[k] != null) k: fromListing[k]!,
+      if (fromFull['fullDescription'] != null) 'fullDescription': fromFull['fullDescription']!,
+    };
+  }
+  return PlayMetadata(details, listings);
+}
 
 /// `frk publish google listing diff`: store/ against Google Play. Read-only.
 Future<int> publishGoogleListingDiff({String? credentials, required bool json}) =>
@@ -1087,7 +1117,8 @@ Future<int> publishGoogleListingApply(
     }
     File(p.join(storeRoot(cfg.root), snapshotPath))
       ..parent.createSync(recursive: true)
-      ..writeAsStringSync(snapshotFile(metadataSnapshot(PlayMetadata({...remote.details, ...details}, listings))));
+      ..writeAsStringSync(snapshotFile(
+          advanceSnapshot(readSnapshot(cfg.root), local, PlayMetadata({...remote.details, ...details}, listings))));
     info('✓ ${changes.length} change(s) applied to the Google Play listing.');
     return 0;
   });

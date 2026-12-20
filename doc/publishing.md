@@ -113,9 +113,11 @@ point. `upload` sends every language's file when `--release-notes` isn't
 given, and `promote` keeps the release's own notes. `diff` and `apply` don't
 touch release notes.
 
-`.last-pull.json` holds hashes (not the text) of what Google Play had at the
-last `pull` or `apply`. With it, `diff` marks a value that was changed in
-Play Console since then with `!`:
+`.last-pull.json` holds, for each value, a hash (not the text) of what Google
+Play had the last time `store/` and Google Play agreed on it, after a `pull`
+or an `apply`. A value frk skipped or kept keeps its earlier hash, so the
+difference stays visible until it is settled. With it, `diff` marks a value
+that was changed in Play Console since then with `!`:
 
 - **Stale** (`store/` still has the old value): `apply` leaves it alone
   instead of undoing the change. `pull` again to take it.
