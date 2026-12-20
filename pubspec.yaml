@@ -31,3 +31,7 @@ dev_dependencies:
 
 executables:
   frk: frk
+
+# Test fixtures with fake, truncated PEM keys (for redaction and parsing tests).
+false_secrets:
+  - /test/unit/publish_test.dart
