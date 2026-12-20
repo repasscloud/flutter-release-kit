@@ -82,8 +82,11 @@ All notable changes to this package are documented here. The format follows
   store's `teams/<team>/apple/asc.yaml`. The `.p8` stays in
   `~/.appstoreconnect/private_keys/` and must be private (600). It gives
   specific advice for the common mistakes: the Team ID used as the issuer ID,
-  half the variables set, or a missing key. This prepares for uploads and
-  submissions in 0.4.0.
+  half the variables set, or a missing key. It reuses the signed token until a
+  minute before it expires, follows App Store Connect's next-page links (to
+  Apple's own address only) to find the exact bundle ID, retries rate limits
+  and says when the network, not the key, is the problem. This prepares for
+  uploads and submissions in 0.4.0.
 - `frk publish google check` reports, offline, what is still needed to
   release on Google Play: blocking local inputs, and the Play Console tasks the
   official API can't do (content rating, data safety, ads, target audience and
