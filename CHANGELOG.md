@@ -29,8 +29,8 @@ All notable changes to this package are documented here. The format follows
   macOS keychain, the Linux Secret Service (`secret-tool`), environment
   variables or private files, without printing them or putting them on a
   command line. Keychain items made with `security add-generic-password -a
-  "$USER" -s <name>` work as they are. The Windows Credential Manager follows
-  in #75.
+  "$USER" -s <name>` work as they are. The Windows Credential Manager is planned
+  for 0.5.0 (#75).
 - `frk migrate` copies frk 0.2 settings and keystores into the store, checks
   every copy (SHA-256, then the key opens with the same certificate) and only
   then switches to it. Nothing is moved or deleted; `frk migrate --cleanup`
@@ -100,12 +100,15 @@ All notable changes to this package are documented here. The format follows
   `FRK_ANDROID_KEY_ALIAS` and `FRK_ANDROID_KEY_PASSWORD` can replace the
   settings file.
 
-- `tool/release-macos-binary.sh` builds frk from its own source as a
-  standalone macOS binary and writes `dist/frk-<version>-macos-<arch>/`: the
-  binary, a zip and a laid-out DMG, Developer ID signed with the hardened
-  runtime, notarised (the DMG stapled) and checked with Gatekeeper, plus
-  `SHA256SUMS`. `--dry-run` sends nothing to Apple. See "macOS binary" in
-  `CONTRIBUTING.md`.
+- frk for Apple silicon Macs as a standalone binary that needs no Dart SDK:
+  `brew install repasscloud/tap/frk`. `tool/release-macos-binary.sh` builds it
+  from frk's own source and writes `dist/frk-<version>-aarch64-apple-darwin/`:
+  the binary, a tarball (`frk-<version>-aarch64-apple-darwin.tar.gz`, which
+  the Homebrew formula installs) and a laid-out DMG, Developer ID signed with
+  the hardened runtime, notarised (the DMG stapled) and checked with
+  Gatekeeper, plus `SHA256SUMS`. `--dry-run` sends nothing to Apple. It refuses
+  to run on an Intel Mac; Intel Macs install frk with `dart pub global
+  activate`. See "macOS binary" in `CONTRIBUTING.md`.
 
 ### Changed
 

@@ -5,6 +5,17 @@ described in [storage.md](../storage.md); this page is the checklist.
 
 ## 1. Install frk
 
+On Apple silicon, with Homebrew (a signed, notarised binary; no Dart SDK
+needed):
+
+```sh
+brew install repasscloud/tap/frk
+frk --version
+```
+
+Upgrade with `brew upgrade frk`. On an Intel Mac, or to run frk from Dart,
+use pub instead:
+
 ```sh
 dart pub global activate flutter_release_kit
 echo 'export PATH="$PATH:$HOME/.pub-cache/bin"' >> ~/.zshrc   # once
@@ -12,8 +23,8 @@ source ~/.zshrc
 frk --version
 ```
 
-Upgrading frk is the same `activate` command. It never changes your keys or
-settings; see [step 9](#9-coming-from-frk-02).
+Upgrading that way is the same `activate` command. Either way, upgrading
+never changes your keys or settings; see [step 9](#9-coming-from-frk-02).
 
 ## 2. Toolchain
 
@@ -73,7 +84,8 @@ frk keys status
 
 App Store Connect API keys (`AuthKey_<KEY_ID>.p8`) stay in
 `~/.appstoreconnect/private_keys/` (folder 700, file 600), where Apple's tools
-look for them. frk's App Store Connect commands come later in 0.3.0.
+look for them. `frk publish apple auth validate` checks the key
+([publishing.md](../publishing.md#app-store-connect)); uploads and submissions come in 0.4.0.
 
 ## 6. Google Play service account (per team)
 

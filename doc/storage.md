@@ -71,7 +71,7 @@ ANDROID_KEY_PASSWORD_REF=keychain:frk:my-app:android-password
 | --- | --- | --- |
 | `keychain:<name>` | The login keychain (a generic password with service `<name>` and account = your user; `<name>@<account>` picks another account) | macOS |
 | `secret-service:<name>` | GNOME Keyring or KWallet, via `secret-tool` | Linux desktops |
-| `wincred:<name>` | Windows Credential Manager. Not available yet ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | Windows |
+| `wincred:<name>` | Windows Credential Manager. Planned for 0.5.0 ([#75](https://github.com/repasscloud/flutter-release-kit/issues/75)) | Windows |
 | `env:<VARIABLE>` | An environment variable | everywhere, mainly CI |
 | `file:<path>` | The content of a private (600) file | everywhere |
 
