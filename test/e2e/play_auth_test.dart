@@ -856,6 +856,19 @@ void _tests() {
       expect(records().single, containsPair('status', 'committed'));
     });
 
+    test('a dry run reports a recovered upload but leaves its record alone', () async {
+      // Regression: --dry-run marked the earlier record committed.
+      handlers['POST $edits/edit-1:commit'] = (req, body) => null;
+      await run(['publish', 'google', 'upload', tag, '--yes']);
+      final file = Directory(p.join(s.repo, 'dist', tag, 'publish')).listSync().whereType<File>().single;
+      final before = file.readAsStringSync();
+      onTrack('internal', 7);
+      final r = await run(['publish', 'google', 'upload', tag, '--dry-run']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect('${r.stdout}', contains('did reach Google Play'));
+      expect(file.readAsStringSync(), before, reason: 'a dry run writes nothing');
+    });
+
     test('a re-run after an interrupted commit that never applied uploads again', () async {
       handlers['POST $edits/edit-1:commit'] = (req, body) => null;
       await run(['publish', 'google', 'upload', tag, '--yes']);

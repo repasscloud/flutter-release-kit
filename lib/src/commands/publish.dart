@@ -260,7 +260,8 @@ Future<int> publishGoogleUpload(PlayUploadRequest req,
     final already = before[req.track]?.where((r) => r.versionCodes.contains('$versionCode')).firstOrNull;
     if (already != null) {
       if (previous != null && previous.status != 'committed') {
-        previous.update('committed', message: 'confirmed on Google Play by a later run');
+        // A dry run writes nothing, not even the record.
+        if (!dryRun) previous.update('committed', message: 'confirmed on Google Play by a later run');
         info('The upload recorded in ${previous.shown(cfg.root)} did reach Google Play.');
       }
       info('${manifest.version} (version code $versionCode) is already on the ${req.track} track '
