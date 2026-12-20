@@ -24,7 +24,9 @@
 # stay in the keychain profile made by `xcrun notarytool store-credentials`;
 # they are never read, printed or passed on a command line here.
 #
-# Environment: FRK_SIGN_IDENTITY, FRK_NOTARY_PROFILE (the flags win).
+# Environment: FRK_SIGN_IDENTITY, FRK_NOTARY_PROFILE (the flags win), and
+# FRK_PYTHON: a Python 3.11 or newer for the DMG tools (otherwise the first
+# such python3 / python3.1x on PATH).
 # See CONTRIBUTING.md, "macOS binary".
 set -euo pipefail
 
@@ -37,7 +39,7 @@ dry_run=false
 
 fail() { echo "error: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while (($#)); do
   case $1 in
@@ -52,10 +54,27 @@ done
 
 # ---------------------------------------------------------------- preflight
 [[ $(uname -s) == Darwin ]] || fail "this script runs on macOS only"
-for tool in dart codesign xcrun ditto shasum plutil security python3 iconutil tiffutil diskutil; do
+for tool in dart codesign xcrun ditto shasum plutil security iconutil tiffutil diskutil; do
   command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
 [[ -f $entitlements ]] || fail "missing $entitlements"
+
+# The DMG tools (tool/macos/dmg/requirements.txt) need Python 3.11 or newer.
+# Apple's /usr/bin/python3 is older, so look further, and check before building.
+python_ok() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; }
+python=""
+if [[ -n ${FRK_PYTHON:-} ]]; then
+  python_ok "$FRK_PYTHON" || fail "FRK_PYTHON ($FRK_PYTHON) is not Python 3.11 or newer"
+  python=$FRK_PYTHON
+else
+  for candidate in python3 python3.15 python3.14 python3.13 python3.12 python3.11; do
+    if command -v "$candidate" >/dev/null && python_ok "$candidate"; then
+      python=$(command -v "$candidate")
+      break
+    fi
+  done
+  [[ -n $python ]] || fail "the DMG tools need Python 3.11 or newer (brew install python), or set FRK_PYTHON"
+fi
 
 case $(uname -m) in
   arm64) arch=arm64 ;;
@@ -128,10 +147,11 @@ step "Zipping the binary"
 
 # --------------------------------------------------------------------- DMG
 step "Building the DMG"
-if ! cmp -s "$macos/dmg/requirements.txt" "$venv/requirements.txt" 2>/dev/null; then
-  echo "Installing dmgbuild into ${venv#"$root/"}"
+if ! cmp -s "$macos/dmg/requirements.txt" "$venv/requirements.txt" 2>/dev/null ||
+  ! python_ok "$venv/bin/python"; then
+  echo "Installing dmgbuild into ${venv#"$root/"} ($("$python" -V))"
   rm -rf "$venv"
-  python3 -m venv "$venv"
+  "$python" -m venv "$venv"
   "$venv/bin/pip" install --quiet --disable-pip-version-check -r "$macos/dmg/requirements.txt"
   cp "$macos/dmg/requirements.txt" "$venv/requirements.txt"
 fi
@@ -187,7 +207,8 @@ else
   echo "Zipped binary (quarantined copy): accepted, Notarized Developer ID, runs"
 
   # Prints "<dev>\t<hint>\t<mount point>"; the mount point may hold spaces.
-  mounted=$(diskutil image attach --mountOptions nobrowse --readOnly "$dmg" | awk -F'\t' '$NF ~ /^\/Volumes\// {print $NF; exit}')
+  # Single-hyphen options: older macOS (Ventura) rejects the -- spellings.
+  mounted=$(diskutil image attach -nobrowse -readOnly "$dmg" | awk -F'\t' '$NF ~ /^\/Volumes\// {print $NF; exit}')
   [[ -d $mounted ]] || fail "could not mount the DMG"
   [[ $("$mounted/frk" --version) == "frk $version" ]] || fail "frk in the DMG did not run"
   [[ $(readlink "$mounted/bin") == /usr/local/bin ]] || fail "the DMG's bin link is wrong"

@@ -125,8 +125,10 @@ You need, once per Mac:
   The default is `repasscloud-notary`; pass `--notary-profile` (or set
   `FRK_NOTARY_PROFILE`) for another. The script never reads or prints the
   credentials;
-- Python 3. The DMG tools (`tool/macos/dmg/requirements.txt`, pinned) are
-  installed into `build/dmg-venv` on first use.
+- Python 3.11 or newer for the DMG tools (`tool/macos/dmg/requirements.txt`,
+  pinned), which are installed into `build/dmg-venv` on first use. Apple's
+  `/usr/bin/python3` is too old: `brew install python`, or point `FRK_PYTHON`
+  at one. The script checks this before it builds anything.
 
 What it does, in order: `dart compile exe`; `codesign --options runtime
 --timestamp` with `tool/macos/frk.entitlements`; checks the signature and runs

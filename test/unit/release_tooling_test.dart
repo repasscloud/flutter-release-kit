@@ -60,6 +60,45 @@ void main() {
       expect(r.stdout, contains('--notary-profile'));
     });
 
+    /// A folder of stand-ins for the macOS tools the script checks for, with
+    /// `uname` reporting an Apple silicon Mac. Returns the PATH to use.
+    String fakeMac(Directory dir, {required String pythonVersion}) {
+      void stub(String name, String body) {
+        final f = File('${dir.path}/$name')..writeAsStringSync('#!/bin/sh\n$body\n');
+        Process.runSync('chmod', ['+x', f.path]);
+      }
+
+      for (final t in ['dart', 'codesign', 'xcrun', 'ditto', 'shasum', 'plutil', 'iconutil', 'tiffutil', 'diskutil']) {
+        stub(t, 'echo "unexpected call: $t \$*" >&2; exit 99');
+      }
+      stub('uname', r'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac');
+      stub('security', r'''echo '  1) 0123456789ABCDEF "Developer ID Application: Test (TEAM123456)"' ''');
+      final (major, minor) = (pythonVersion.split('.')[0], pythonVersion.split('.')[1]);
+      stub('fakepython', 'exec /usr/bin/env python3 -c "import sys; sys.exit(($major, $minor) < (3, 11))"');
+      return '${dir.path}:/usr/bin:/bin';
+    }
+
+    test('stops before building when Python is older than 3.11', () {
+      // Regression: dmgbuild 2.0.0 and Pillow 13 need 3.11+, and Apple's
+      // python3 is 3.9, so the DMG step failed after compiling and signing.
+      final dir = Directory.systemTemp.createTempSync('frk-fakemac');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = fakeMac(dir, pythonVersion: '3.9');
+      final r = Process.runSync('bash', [script, '--dry-run'],
+          environment: {'PATH': path, 'FRK_PYTHON': '${dir.path}/fakepython'}, includeParentEnvironment: false);
+      expect(r.exitCode, 1, reason: '${r.stderr}');
+      expect(r.stderr, contains('is not Python 3.11 or newer'));
+      expect(r.stderr, isNot(contains('unexpected call')), reason: 'nothing may run before the check');
+    }, skip: Process.runSync('which', ['python3']).exitCode == 0 ? null : 'needs python3');
+
+    test('mounts the DMG with option spellings older macOS accepts', () {
+      // Regression: Ventura's diskutil rejects --mountOptions/--readOnly.
+      final text = File(script).readAsStringSync();
+      expect(text, contains('diskutil image attach -nobrowse -readOnly'));
+      expect(text, isNot(contains('--mountOptions')));
+      expect(text, isNot(contains('--readOnly')));
+    });
+
     test('can read packageVersion from links.dart', () {
       // The script reads the version with sed and this exact line shape.
       final links = File('lib/src/links.dart').readAsStringSync();
