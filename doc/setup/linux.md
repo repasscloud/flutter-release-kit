@@ -13,7 +13,8 @@ check it against the release's `SHA256SUMS`:
 v=0.3.0 arch=x86_64
 curl -fsSLO "https://github.com/repasscloud/flutter-release-kit/releases/download/v$v/frk-$v-$arch-unknown-linux-gnu.tar.gz"
 curl -fsSL "https://github.com/repasscloud/flutter-release-kit/releases/download/v$v/SHA256SUMS" | sha256sum --check --ignore-missing
-tar -xzf "frk-$v-$arch-unknown-linux-gnu.tar.gz" && install -m 755 frk ~/.local/bin/
+tar -xzf "frk-$v-$arch-unknown-linux-gnu.tar.gz" && install -D -m 755 frk ~/.local/bin/frk   # creates ~/.local/bin if needed
+export PATH="$HOME/.local/bin:$PATH"   # if it isn't on PATH yet; add to ~/.bashrc to keep it
 frk --version
 ```
 

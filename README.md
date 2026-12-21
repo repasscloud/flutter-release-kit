@@ -93,7 +93,8 @@ For example, on Linux:
 ```sh
 v=0.3.0 arch=x86_64        # or aarch64
 curl -fsSLO "https://github.com/repasscloud/flutter-release-kit/releases/download/v$v/frk-$v-$arch-unknown-linux-gnu.tar.gz"
-tar -xzf "frk-$v-$arch-unknown-linux-gnu.tar.gz" && install -m 755 frk ~/.local/bin/
+tar -xzf "frk-$v-$arch-unknown-linux-gnu.tar.gz" && install -D -m 755 frk ~/.local/bin/frk   # creates ~/.local/bin if needed
+export PATH="$HOME/.local/bin:$PATH"   # if it isn't on PATH yet; add to ~/.bashrc to keep it
 ```
 
 Anywhere else (Windows, Intel Macs), or to run frk from source, install it
