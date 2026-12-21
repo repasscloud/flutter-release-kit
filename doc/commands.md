@@ -166,7 +166,9 @@ A secret reference is `<backend>:<name>`:
 
 - `set` asks for the value twice without echoing it, or reads it from standard
   input with `--stdin`. It replaces an older value.
-- `exists` exits 0 when the secret is stored and 1 when not.
+- `exists` exits 0 when the secret is stored and 1 when not. A secret store
+  frk can't read is an error, not "not stored": for example a session with no
+  Secret Service, or a locked keyring whose item frk can see but not open.
 - `delete` asks first, unless you pass `--yes`.
 - `list` shows the secrets this app uses (from its signing settings) and
   whether each is available. It exits 1 when one is missing.

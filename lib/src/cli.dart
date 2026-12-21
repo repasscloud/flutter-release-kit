@@ -307,7 +307,8 @@ class SecretsExistsCommand extends FrkCommand {
   @override
   final name = 'exists';
   @override
-  final description = 'Exit 0 when a secret is stored, 1 when not. Never prints the value.';
+  final description = 'Exit 0 when a secret is stored, 1 when not. A secret store that cannot be read (no '
+      'Secret Service, a locked keyring) is an error, not "not stored". Never prints the value.';
   @override
   String get invocation => 'frk secrets exists <backend>:<name>';
   @override
