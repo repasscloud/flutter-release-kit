@@ -129,6 +129,15 @@ class SecretStore {
         if (r.exitCode != 0) {
           final detail = '${r.stderr}'.trim();
           if (detail.isNotEmpty) throw FrkException(_secretServiceUnavailable(ref, detail));
+          // A locked keyring whose unlock prompt can't be shown (no display)
+          // or was dismissed also fails quietly. `search --all` lists locked
+          // items without unlocking them or loading their values, so an item
+          // found here means locked, not missing. Its output is never shown.
+          final search =
+              capture('secret-tool', ['search', '--all', 'service', ref.name, 'account', ref.effectiveAccount]);
+          if (search.exitCode == 0 && '${search.stdout}'.contains(RegExp(r'^label = ', multiLine: true))) {
+            throw FrkException(_secretServiceUnavailable(ref, 'the item exists, but its keyring is locked'));
+          }
           return null;
         }
         final value = '${r.stdout}';

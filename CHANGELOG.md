@@ -32,7 +32,10 @@ All notable changes to this package are documented here. The format follows
   "$USER" -s <name>` work as they are. Secret Service items are tagged
   `application=frk` (items saved without it still work), and a Secret Service
   that is missing or locked (SSH, CI, a container) is reported as such, with
-  the `file:` or `env:` fallback, rather than as a missing secret. `frk doctor`
+  the `file:` or `env:` fallback, rather than as a missing secret. That
+  includes a locked keyring whose unlock prompt can't be shown, where
+  `secret-tool` itself fails without a message. `tool/secret-service-check.sh`
+  checks the backend against a real Secret Service in a Docker container. `frk doctor`
   shows which secret store is active. The Windows Credential Manager is
   planned for 0.5.0 (#75).
 - `frk migrate` copies frk 0.2 settings and keystores into the store, checks

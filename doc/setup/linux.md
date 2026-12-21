@@ -55,10 +55,30 @@ references (a private 600 file) or `env:` references instead:
 frk secrets set file:~/.config/frk/secrets/my-app-android-password
 ```
 
+### Checking it against a real Secret Service
+
+CI tests the backend with a fake `secret-tool`. With Docker, you can check it
+against the real thing (gnome-keyring and libsecret) from any computer,
+macOS included:
+
+```sh
+tool/secret-service-check.sh
+```
+
+It builds frk from the committed source in a Linux container and checks:
+- set, exists and delete;
+- the stored attributes;
+- that an item saved the old way is replaced;
+- that a locked keyring and a session with no Secret Service are reported as
+  such.
+
+It uses only throwaway values and prints none of them.
+
 ### Checking it on a real desktop
 
-CI tests the backend with a fake `secret-tool`. To check a real GNOME or KDE
-session (logged in on the desktop, keyring unlocked):
+What the container can't show is a desktop's unlock prompt and Seahorse. To
+check a real GNOME or KDE session (logged in on the desktop, keyring
+unlocked):
 
 ```sh
 frk doctor | grep 'secret store'          # Secret Service via secret-tool
