@@ -157,13 +157,16 @@ if [ "\$FAKE_SS" = down ]; then
   echo 'secret-tool: Cannot autolaunch D-Bus without X11 \$DISPLAY' >&2; exit 1
 fi
 cmd=\$1; shift
+[ "\$cmd" = search ] && shift  # --all
 [ "\$cmd" = store ] && shift
 want=" "
 while [ \$# -ge 2 ]; do want="\$want\$1=\$2 "; shift 2; done
 match() { for kv in \$want; do case "\$(head -n 1 "\$1")" in *" \$kv "*) ;; *) return 1 ;; esac; done; }
 case "\$cmd" in
   store) f="${items.path}/\$(printf %s "\$want" | cksum | cut -d' ' -f1)"; printf '%s\\n' "\$want" > "\$f"; cat >> "\$f" ;;
-  lookup) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && { tail -n +2 "\$f"; exit 0; }; done; exit 1 ;;
+  lookup) [ "\$FAKE_SS" = locked ] && exit 1
+    for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && { tail -n +2 "\$f"; exit 0; }; done; exit 1 ;;
+  search) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && printf '[/1]\\nlabel = frk\\n'; done ;;
   clear) for f in "${items.path}"/*; do [ -f "\$f" ] && match "\$f" && rm "\$f"; done ;;
 esac
 ''');
@@ -208,6 +211,23 @@ esac
       expect((items.listSync().single as File).readAsStringSync(), contains('application=frk'));
       expect((items.listSync().single as File).readAsStringSync(), endsWith('new-value-456'));
       expect(s.calls().join('\n'), isNot(contains('new-value')));
+    });
+
+    test('a locked keyring that fails quietly is reported as locked, not as missing', () async {
+      // Regression, found against a real gnome-keyring: with the login
+      // keyring locked and no prompt possible, lookup exits 1 with nothing on
+      // stderr, so frk said "is not stored".
+      expect(await set('secret-service:frk:demo', 'hunter2-long'), 0);
+      var r = s.frk(['secrets', 'exists', 'secret-service:frk:demo'], env: {'USER': 'alice', 'FAKE_SS': 'locked'});
+      expect(r.exitCode, isNot(0));
+      expect('${r.stderr}', contains('the item exists, but its keyring is locked'), reason: output(r));
+      expect('${r.stdout}${r.stderr}', isNot(contains('is not stored')));
+      expect('${r.stdout}${r.stderr}', isNot(contains('hunter2')));
+      expect(s.calls().last, 'args: search --all service frk:demo account alice');
+
+      r = s.frk(['secrets', 'exists', 'secret-service:frk:other'], env: {'USER': 'alice', 'FAKE_SS': 'locked'});
+      expect(r.exitCode, 1, reason: 'nothing stored under that name: still "not stored"');
+      expect('${r.stdout}', contains('is not stored'));
     });
 
     test('a missing secret and a missing or locked keyring are told apart', () async {
