@@ -141,6 +141,15 @@ All notable changes to this package are documented here. The format follows
   Gatekeeper, plus `SHA256SUMS`. `--dry-run` sends nothing to Apple. It refuses
   to run on an Intel Mac; Intel Macs install frk with `dart pub global
   activate`. See "macOS binary" in `CONTRIBUTING.md`.
+- Standalone Linux binaries (x86_64 and aarch64), attached to each GitHub
+  release with the macOS tarball and DMG and a `SHA256SUMS`.
+- Releases are automated: pushing a `vX.Y.Z` tag on `main` runs
+  `.github/workflows/release.yml`. It checks the tag against `pubspec.yaml`
+  and the CHANGELOG, tests, and builds the signed, notarised macOS binary and
+  the Linux binaries. It then creates the GitHub release, publishes to
+  pub.dev, and updates the Homebrew formula on the tap's `dev` branch. A
+  failed build publishes nothing, and started by hand the workflow is a
+  rehearsal. Setup: "Release automation" in `CONTRIBUTING.md`.
 
 ### Changed
 
