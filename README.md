@@ -82,7 +82,22 @@ needs no Dart SDK:
 brew install repasscloud/tap/frk
 ```
 
-Anywhere else (Linux, Windows, Intel Macs), install it with Dart:
+Each [GitHub release](https://github.com/repasscloud/flutter-release-kit/releases)
+also has standalone binaries, with `SHA256SUMS`:
+- a signed, notarised DMG for Apple silicon Macs;
+- Linux tarballs for x86_64 and arm64 (glibc 2.35 or newer: Ubuntu 22.04,
+  Debian 12, Fedora 36 and later).
+
+For example, on Linux:
+
+```sh
+v=0.3.0 arch=x86_64        # or aarch64
+curl -fsSLO "https://github.com/repasscloud/flutter-release-kit/releases/download/v$v/frk-$v-$arch-unknown-linux-gnu.tar.gz"
+tar -xzf "frk-$v-$arch-unknown-linux-gnu.tar.gz" && install -m 755 frk ~/.local/bin/
+```
+
+Anywhere else (Windows, Intel Macs), or to run frk from source, install it
+with Dart:
 
 ```sh
 dart pub global activate flutter_release_kit

@@ -1,0 +1,315 @@
+# Releases frk when a maintainer pushes a vX.Y.Z tag that is on main:
+#
+#   verify    the tag is on main and matches pubspec.yaml, packageVersion and a
+#             dated CHANGELOG heading; format, analyse and test
+#   macos     signed, notarised Apple silicon binary: tarball and DMG
+#             (tool/release-macos-binary.sh)
+#   linux     x86_64 and aarch64 binaries
+#   release   the GitHub release: that version's CHANGELOG section, every
+#             archive and SHA256SUMS
+#   pubdev    dart pub publish, through pub.dev's automated publishing
+#   homebrew  Formula/frk.rb on the dev branch of repasscloud/homebrew-tap:
+#             new url and sha256, one commit, pushed to dev only
+#
+# Each step runs only when everything before it passed, so a failed build
+# publishes nothing. Started by hand from the Actions tab, it is a rehearsal:
+# it verifies and builds (and notarises, if asked) but releases and publishes
+# nothing. Setup: "Release automation" in CONTRIBUTING.md.
+#
+# It never runs on pull requests, so PR checks stay one quick job.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      notarise:
+        description: 'Also send the macOS build to Apple for notarisation (still releases nothing)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAP_REPOSITORY: repasscloud/homebrew-tap
+  TAP_BRANCH: dev
+  TAP_FORMULA: Formula/frk.rb
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - id: version
+        name: Version, tag and CHANGELOG agree
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          code=$(sed -n "s/^const packageVersion = '\(.*\)';/\1/p" lib/src/links.dart)
+          [ "$version" = "$code" ] || { echo "::error::pubspec.yaml says $version, packageVersion says $code"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tag=${GITHUB_REF_NAME}
+            [ "$tag" = "v$version" ] || { echo "::error::tag $tag doesn't match pubspec.yaml version $version"; exit 1; }
+            git fetch -q origin main
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+              { echo "::error::$tag is not on main; release only from main"; exit 1; }
+            grep -qE "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md ||
+              { echo "::error::CHANGELOG.md has no dated '## [$version] - YYYY-MM-DD' heading"; exit 1; }
+            release=true
+          else
+            tag="v$version"
+            release=false
+            echo "Rehearsal of $tag: nothing will be released or published."
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+      - run: git config --global user.email ci@example.invalid && git config --global user.name CI
+      - run: dart pub get
+      - run: dart format --output=none --set-exit-if-changed lib bin test tool
+      - run: dart analyze --fatal-infos
+      - run: dart test
+      - run: dart pub publish --dry-run
+
+  macos:
+    name: macOS binary (signed, notarised)
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: release
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      NOTARY_PROFILE: frk-ci-notary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Signing keychain (temporary)
+        # The certificate's password never reaches a command line: openssl
+        # reads it from the environment and re-wraps the identity with a
+        # random one-time password, which only this run ever knows.
+        env:
+          P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for v in P12_BASE64 P12_PASSWORD NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set (see CONTRIBUTING.md, Release automation)"; exit 1; }
+          done
+          secrets_dir="$RUNNER_TEMP/frk-secrets"
+          mkdir -p "$secrets_dir"
+          keychain="$RUNNER_TEMP/frk-signing.keychain-db"
+          keychain_pass=$(openssl rand -hex 24)
+          export ONE_TIME_PASS
+          ONE_TIME_PASS=$(openssl rand -hex 24)
+
+          printf '%s' "$P12_BASE64" | base64 --decode > "$secrets_dir/in.p12"
+          /usr/bin/openssl pkcs12 -in "$secrets_dir/in.p12" -passin env:P12_PASSWORD -nodes \
+            | /usr/bin/openssl pkcs12 -export -passout env:ONE_TIME_PASS -out "$secrets_dir/ci.p12"
+          rm -f "$secrets_dir/in.p12"
+
+          security create-keychain -p "$keychain_pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_pass" "$keychain"
+          security import "$secrets_dir/ci.p12" -k "$keychain" -P "$ONE_TIME_PASS" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$secrets_dir/ci.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_pass" "$keychain" >/dev/null
+          # The runner's keychain paths hold no spaces, so word splitting is safe.
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$keychain"
+
+          printf '%s' "$NOTARY_KEY_BASE64" | base64 --decode > "$secrets_dir/AuthKey.p8"
+          xcrun notarytool store-credentials "$NOTARY_PROFILE" --key "$secrets_dir/AuthKey.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain" >/dev/null
+          rm -f "$secrets_dir/AuthKey.p8"
+          echo "FRK_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$keychain" | sed 's/"[^"]*"/"(identity)"/'
+      - name: Build, sign and notarise
+        env:
+          FRK_SIGN_IDENTITY: ${{ vars.MACOS_SIGN_IDENTITY || 'Developer ID Application' }}
+          FRK_PYTHON: python3
+          REHEARSE: ${{ needs.verify.outputs.release != 'true' && !inputs.notarise }}
+        run: |
+          if [ "$REHEARSE" = true ]; then
+            tool/release-macos-binary.sh --dry-run --notary-profile "$NOTARY_PROFILE"
+          else
+            tool/release-macos-binary.sh --notary-profile "$NOTARY_PROFILE"
+          fi
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          [ -z "${FRK_KEYCHAIN:-}" ] || security delete-keychain "$FRK_KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP/frk-secrets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: |
+            dist/frk-${{ env.VERSION }}-aarch64-apple-darwin/frk-${{ env.VERSION }}-aarch64-apple-darwin.tar.gz
+            dist/frk-${{ env.VERSION }}-aarch64-apple-darwin/frk-${{ env.VERSION }}-aarch64-apple-darwin.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux binary (${{ matrix.triple }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          # 22.04 runners: binaries built against an older glibc (2.35) run on
+          # more distributions.
+          - runner: ubuntu-22.04
+            triple: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            triple: aarch64-unknown-linux-gnu
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - name: Build and check
+        run: |
+          set -euo pipefail
+          name="frk-$VERSION-${{ matrix.triple }}"
+          mkdir -p build/linux out
+          dart pub get >/dev/null
+          dart compile exe bin/frk.dart -o build/linux/frk
+          [ "$(build/linux/frk --version)" = "frk $VERSION" ] || { echo "::error::the binary doesn't report frk $VERSION"; exit 1; }
+          tar --owner=0 --group=0 --numeric-owner -czf "out/$name.tar.gz" -C build/linux frk
+          tar -tzf "out/$name.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.triple }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: GitHub release
+    needs: [verify, macos, linux]
+    if: needs.verify.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      macos-sha256: ${{ steps.sums.outputs.macos }}
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+      - id: sums
+        name: SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd assets
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          echo "macos=$(sha256sum "frk-$VERSION-aarch64-apple-darwin.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::no CHANGELOG section for $VERSION"; exit 1; }
+      - name: Create the release (or update its files on a re-run)
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+          else
+            gh release create "$TAG" assets/* --verify-tag --title "frk $VERSION" --notes-file notes.md
+          fi
+
+  pubdev:
+    name: Publish to pub.dev
+    needs: [verify, release]
+    if: needs.verify.outputs.release == 'true'
+    permissions:
+      id-token: write
+    # pub.dev accepts this only for a tag push from this repository, and only
+    # from the pub.dev environment (both set in the package's admin page).
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+    with:
+      environment: pub.dev
+
+  homebrew:
+    name: Homebrew formula (tap, dev branch)
+    needs: [verify, release]
+    if: needs.verify.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      SHA256: ${{ needs.release.outputs.macos-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.TAP_REPOSITORY }}
+          ref: ${{ env.TAP_BRANCH }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Update url and sha256
+        run: |
+          set -euo pipefail
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/frk-$VERSION-aarch64-apple-darwin.tar.gz"
+          # The file Homebrew will download must be the one just released.
+          [ "$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)" = "$SHA256" ] ||
+            { echo "::error::$url doesn't match the released sha256"; exit 1; }
+          f="tap/$TAP_FORMULA"
+          [ "$(grep -cE '^  url "' "$f")" = 1 ] && [ "$(grep -cE '^  sha256 "' "$f")" = 1 ] ||
+            { echo "::error::$TAP_FORMULA needs exactly one top-level url and sha256 line"; exit 1; }
+          sed -i -E "s|^  url \".*\"$|  url \"$url\"|; s|^  sha256 \".*\"$|  sha256 \"$SHA256\"|" "$f"
+          grep -qxF "  url \"$url\"" "$f" && grep -qxF "  sha256 \"$SHA256\"" "$f"
+          git -C tap diff
+      - name: Commit and push to the dev branch only
+        run: |
+          set -euo pipefail
+          cd tap
+          if git diff --quiet; then
+            echo "The formula already points at $TAG."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -am "update frk $TAG"
+          git push origin "HEAD:refs/heads/$TAP_BRANCH"

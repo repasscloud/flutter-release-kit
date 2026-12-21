@@ -96,18 +96,138 @@ FRK_LIVE_PLAY=1 FRK_PLAY_SERVICE_ACCOUNT=~/key.json FRK_LIVE_PLAY_PACKAGE=com.ex
 
 ## Releasing frk (maintainers)
 
+Pushing a `vX.Y.Z` tag that is on `main` releases frk.
+`.github/workflows/release.yml` runs these jobs, each only if everything
+before it passed:
+
+1. **verify** checks that:
+   - the tag is on `main`;
+   - the tag matches `pubspec.yaml`, `packageVersion` and a dated CHANGELOG
+     heading.
+
+   It then formats, analyses, tests and runs `dart pub publish --dry-run`.
+2. **macos** builds the signed, notarised Apple silicon tarball and DMG with
+   `tool/release-macos-binary.sh`. **linux** builds x86_64 and aarch64
+   tarballs.
+3. **release** creates the GitHub release with that version's CHANGELOG
+   section, every archive, and `SHA256SUMS`.
+4. **pubdev** publishes to pub.dev, and **homebrew** sets the new `url` and
+   `sha256` in `Formula/frk.rb` on the **dev** branch of
+   [repasscloud/homebrew-tap](https://github.com/repasscloud/homebrew-tap), as
+   one commit, `update frk vX.Y.Z`. It never pushes to the tap's `main`.
+
+A failed build publishes nothing. To release:
+
 1. Make sure `main` is green.
 2. Set the new version in `pubspec.yaml` and in `packageVersion` in
    `lib/src/links.dart` (a test checks they match).
 3. In `CHANGELOG.md`, replace `Unreleased` in `## [X.Y.Z] - Unreleased` with
    the release date (`YYYY-MM-DD`).
-4. Run `dart pub publish --dry-run`. It must report 0 warnings.
-5. Commit, tag `vX.Y.Z` and push the tag.
-   - If automated publishing is enabled on pub.dev,
-     `.github/workflows/publish.yml` publishes the tag.
-   - Otherwise run `dart pub publish`.
-6. Create a GitHub release from the tag with that version's changelog
-   section.
+4. Merge that to `main`, then tag the merged commit and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag -a vX.Y.Z -m "frk X.Y.Z"
+   git push origin vX.Y.Z
+   gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+   ```
+
+5. When it's green, merge the tap's `dev` into its `main` as usual.
+
+To rehearse without releasing anything, run the workflow by hand on `main`:
+`gh workflow run release.yml --ref main`. Add `-f notarise=true` to send the
+macOS build to Apple too. It verifies and builds, then stops.
+
+A failed run can be re-run from the Actions tab (`gh run rerun <id>
+--failed`). An existing release has its files replaced, and the tap commit is
+skipped when the formula is already up to date. pub.dev never accepts the
+same version twice: if that job fails after publishing, the package is out.
+
+### Release automation: one-time setup
+
+Everything except pub.dev and the Apple downloads can be done with `gh`. Run
+these from this repository's checkout, signed in with `gh auth login` as an
+admin of both repositories.
+
+**1. A `release` environment.** It holds the signing secrets, which only tag
+pushes and hand-started runs on `main` can read, never pull requests:
+
+```sh
+R=repasscloud/flutter-release-kit
+gh api -X PUT "repos/$R/environments/release" --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST "repos/$R/environments/release/deployment-branch-policies" -f name='v*' -f type=tag
+gh api -X POST "repos/$R/environments/release/deployment-branch-policies" -f name=main -f type=branch
+```
+
+**2. The Developer ID certificate.** In Keychain Access, open **My
+Certificates** and right-click your **Developer ID Application** certificate
+(with its private key). Choose **Export…** as a `.p12` with a strong
+password, then:
+
+```sh
+base64 -i ~/Desktop/DeveloperID.p12 | gh secret set MACOS_SIGN_P12_BASE64 --env release -R $R
+gh secret set MACOS_SIGN_P12_PASSWORD --env release -R $R      # asks; nothing echoed
+rm ~/Desktop/DeveloperID.p12
+# Only if more than one identity would match "Developer ID Application":
+gh variable set MACOS_SIGN_IDENTITY --env release -R $R --body 'Developer ID Application: Your Name (TEAMID)'
+```
+
+The workflow imports it into a temporary keychain that is deleted at the end
+of the job. Its password is read by `openssl` from the environment and never
+appears on a command line.
+
+**3. A notarisation key.** In App Store Connect, go to **Users and Access →
+Integrations → Team Keys**. Generate a key with the **Developer** role and
+download `AuthKey_<KEYID>.p8` (you can download it only once). Note the
+**Issuer ID** at the top of the page.
+
+```sh
+base64 -i ~/Downloads/AuthKey_ABC123XYZ9.p8 | gh secret set APPLE_NOTARY_KEY_P8_BASE64 --env release -R $R
+gh secret set APPLE_NOTARY_KEY_ID --env release -R $R --body ABC123XYZ9
+gh secret set APPLE_NOTARY_ISSUER_ID --env release -R $R --body 00000000-0000-0000-0000-000000000000
+```
+
+Keep the `.p8` in your password manager, then delete the download.
+
+**4. A deploy key for the Homebrew tap.** This key can write to
+repasscloud/homebrew-tap and nothing else:
+
+```sh
+key=$(mktemp -d)/tap
+ssh-keygen -q -t ed25519 -N '' -C 'flutter-release-kit release' -f "$key"
+gh repo deploy-key add "$key.pub" -R repasscloud/homebrew-tap --allow-write --title 'flutter-release-kit release'
+gh secret set HOMEBREW_TAP_DEPLOY_KEY --env release -R $R < "$key"
+rm -rf "$(dirname "$key")"
+```
+
+The workflow pushes only to the tap's `dev` branch. To make sure even a
+changed workflow can't touch the tap's `main`, protect `main` there with a
+ruleset that requires pull requests. Deploy keys don't bypass rulesets.
+
+**5. pub.dev.** This step has no CLI. Create the environment, then enable
+publishing in the browser:
+
+```sh
+gh api -X PUT "repos/$R/environments/pub.dev" --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST "repos/$R/environments/pub.dev/deployment-branch-policies" -f name='v*' -f type=tag
+```
+
+On <https://pub.dev/packages/flutter_release_kit/admin>, under **Automated
+publishing**, choose **Enable publishing from GitHub Actions**:
+- repository `repasscloud/flutter-release-kit`;
+- tag pattern `v{{version}}`;
+- tick **Require GitHub Actions environment** and enter `pub.dev`.
+
+pub.dev then accepts uploads only from a tag push of this repository, run in
+that environment. No token is stored anywhere.
+
+**6. Check it.** Run `gh secret list --env release -R $R`. It should list the
+five secrets. Then rehearse with
+`gh workflow run release.yml --ref main -f notarise=true`.
 
 ### macOS binary
 
@@ -169,8 +289,11 @@ Notes:
 - `spctl --type execute` rejects any command-line tool as "not an app"; assess
   it with `--type install`.
 - Homebrew: the formula in [repasscloud/homebrew-tap](https://github.com/repasscloud/homebrew-tap)
-  installs `frk` from the tarball attached to the GitHub release. After each
-  release, update its `url` and `sha256` (from `SHA256SUMS`) in that repo.
+  installs `frk` from the tarball attached to the GitHub release. The release
+  workflow updates its `url` and `sha256` on the tap's `dev` branch.
+- The release workflow runs this script on a GitHub macOS runner with the
+  certificate in a temporary keychain. Run it by hand only to check a change
+  or to release without CI.
 - To change the DMG's look, edit `tool/macos/dmg/background.py` and
   `settings.py` together (icon positions must match), then check with
   `--dry-run`.
