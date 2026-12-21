@@ -1,5 +1,6 @@
 .dart_tool/
 .packages
+.claude/
 build/
 script-*.sh
 dist/
