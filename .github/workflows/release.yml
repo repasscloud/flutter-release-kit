@@ -107,9 +107,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Signing keychain (temporary)
-        # The certificate's password never reaches a command line: openssl
-        # reads it from the environment and re-wraps the identity with a
-        # random one-time password, which only this run ever knows.
+        # No password reaches a command line: the .p12 password and the
+        # keychain's random one go to `security -i` on its standard input.
+        # `security -i` exits 0 even when a command fails, so anything on its
+        # stderr fails the step.
         env:
           P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
@@ -126,31 +127,34 @@ jobs:
           mkdir -p "$secrets_dir"
           keychain="$RUNNER_TEMP/frk-signing.keychain-db"
           keychain_pass=$(openssl rand -hex 24)
-          export ONE_TIME_PASS
-          ONE_TIME_PASS=$(openssl rand -hex 24)
+          printf '%s' "$P12_BASE64" | base64 --decode > "$secrets_dir/cert.p12"
+          echo "FRK_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          # security -i parses quotes: escape backslashes and double quotes.
+          p12_pass=${P12_PASSWORD//\\/\\\\}
+          p12_pass=${p12_pass//\"/\\\"}
 
-          printf '%s' "$P12_BASE64" | base64 --decode > "$secrets_dir/in.p12"
-          /usr/bin/openssl pkcs12 -in "$secrets_dir/in.p12" -passin env:P12_PASSWORD -nodes \
-            | /usr/bin/openssl pkcs12 -export -passout env:ONE_TIME_PASS -out "$secrets_dir/ci.p12"
-          rm -f "$secrets_dir/in.p12"
-
-          security create-keychain -p "$keychain_pass" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$keychain_pass" "$keychain"
-          security import "$secrets_dir/ci.p12" -k "$keychain" -P "$ONE_TIME_PASS" -T /usr/bin/codesign -T /usr/bin/security
-          rm -f "$secrets_dir/ci.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_pass" "$keychain" >/dev/null
+          err=$(security -i 2>&1 >/dev/null <<COMMANDS || true
+          create-keychain -p $keychain_pass $keychain
+          set-keychain-settings -lut 3600 $keychain
+          unlock-keychain -p $keychain_pass $keychain
+          import $secrets_dir/cert.p12 -k $keychain -f pkcs12 -P "$p12_pass" -T /usr/bin/codesign -T /usr/bin/security
+          set-key-partition-list -S apple-tool:,apple: -s -k $keychain_pass $keychain
+          COMMANDS
+          )
+          rm -f "$secrets_dir/cert.p12"
+          [ -z "$err" ] || { echo "::error::setting up the signing keychain failed: $err"; exit 1; }
           # The runner's keychain paths hold no spaces, so word splitting is safe.
           # shellcheck disable=SC2046
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           security default-keychain -s "$keychain"
 
+          # The key file is private and deleted at once; the key and issuer IDs
+          # name the key but aren't secret.
           printf '%s' "$NOTARY_KEY_BASE64" | base64 --decode > "$secrets_dir/AuthKey.p8"
           xcrun notarytool store-credentials "$NOTARY_PROFILE" --key "$secrets_dir/AuthKey.p8" \
             --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain" >/dev/null
           rm -f "$secrets_dir/AuthKey.p8"
-          echo "FRK_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-          security find-identity -v -p codesigning "$keychain" | sed 's/"[^"]*"/"(identity)"/'
+          echo "Signing identities: $(security find-identity -v -p codesigning "$keychain" | grep -c ')' || true)"
       - name: Build, sign and notarise
         env:
           FRK_SIGN_IDENTITY: ${{ vars.MACOS_SIGN_IDENTITY || 'Developer ID Application' }}

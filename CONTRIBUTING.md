@@ -175,8 +175,8 @@ gh variable set MACOS_SIGN_IDENTITY --env release -R $R --body 'Developer ID App
 ```
 
 The workflow imports it into a temporary keychain that is deleted at the end
-of the job. Its password is read by `openssl` from the environment and never
-appears on a command line.
+of the job. Its password, like the keychain's own random one, reaches
+`security` on its standard input and never appears on a command line.
 
 **3. A notarisation key.** In App Store Connect, go to **Users and Access →
 Integrations → Team Keys**. Generate a key with the **Developer** role and

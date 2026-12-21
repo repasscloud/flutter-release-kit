@@ -60,9 +60,15 @@ void main() {
       expect(line.trimLeft(), matches(RegExp(r'^[A-Z0-9_]+: \$\{\{ secrets\.[A-Z0-9_]+ \}\}$|^ssh-key: ')),
           reason: 'only as an env: value or the checkout ssh-key: $line');
     }
+    // Passwords go to `security -i` on stdin, so no process lists them.
     final macos = steps('macos');
-    expect(macos, contains('-passin env:P12_PASSWORD'));
-    expect(macos, isNot(contains(r'$P12_PASSWORD')), reason: 'the real password is only read by openssl');
+    final heredoc = RegExp(r'security -i [^\n]*<<COMMANDS[^\n]*\n([\s\S]*?)\n\s*COMMANDS').firstMatch(macos);
+    expect(heredoc, isNotNull);
+    expect(heredoc![1], contains(r'-P "$p12_pass"'));
+    final outside = macos.replaceFirst(heredoc[0]!, '');
+    expect(outside, isNot(contains(RegExp(r'(security|openssl|codesign|xcrun)[^\n]*\$(P12_PASSWORD|p12_pass)'))));
+    expect(outside, isNot(contains(r'$keychain_pass')), reason: 'the keychain password is used only on stdin');
+    expect(outside, isNot(contains(RegExp(r'security (import|create-keychain|unlock-keychain)'))));
     expect(macos, contains('security delete-keychain'));
   });
 }
