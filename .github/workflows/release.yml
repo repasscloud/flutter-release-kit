@@ -235,14 +235,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # Outside the checkout: the repository has its own assets/ folder, and
+        # SHA256SUMS and the release must hold the built archives only.
         with:
-          path: assets
+          path: ${{ runner.temp }}/release-assets
           merge-multiple: true
       - id: sums
         name: SHA256SUMS
         run: |
           set -euo pipefail
-          cd assets
+          cd "$RUNNER_TEMP/release-assets"
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
           echo "macos=$(sha256sum "frk-$VERSION-aarch64-apple-darwin.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -257,9 +259,9 @@ jobs:
       - name: Create the release (or update its files on a re-run)
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" assets/* --clobber
+            gh release upload "$TAG" "$RUNNER_TEMP"/release-assets/* --clobber
           else
-            gh release create "$TAG" assets/* --verify-tag --title "frk $VERSION" --notes-file notes.md
+            gh release create "$TAG" "$RUNNER_TEMP"/release-assets/* --verify-tag --title "frk $VERSION" --notes-file notes.md
           fi
 
   pubdev:

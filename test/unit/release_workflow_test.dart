@@ -55,6 +55,22 @@ void main() {
     expect(text, isNot(contains('--force')), reason: 'no force-push anywhere');
   });
 
+  // Regression: the v0.3.0 tag failed because the artefacts were downloaded
+  // into assets/, which the repository already has (assets/branding), and
+  // `sha256sum -- *` stopped at that folder.
+  test('the release collects the built archives outside the checkout', () {
+    final download = ((jobs['release'] as YamlMap)['steps'] as YamlList)
+        .cast<YamlMap>()
+        .singleWhere((s) => '${s['uses']}'.startsWith('actions/download-artifact@'));
+    const folder = r'${{ runner.temp }}/release-assets';
+    expect((download['with'] as YamlMap)['path'], folder);
+    final release = steps('release');
+    expect(release, contains(r'cd "$RUNNER_TEMP/release-assets"'));
+    expect(RegExp(r'"\$RUNNER_TEMP"/release-assets/\*').allMatches(release), hasLength(2),
+        reason: 'both gh release create and upload send that folder');
+    expect(release, isNot(contains(RegExp(r'(^|\s)assets/'))));
+  });
+
   test('secrets reach steps through the environment, never a command line', () {
     for (final line in text.split('\n').where((l) => l.contains(r'${{ secrets.'))) {
       expect(line.trimLeft(), matches(RegExp(r'^[A-Z0-9_]+: \$\{\{ secrets\.[A-Z0-9_]+ \}\}$|^ssh-key: ')),
