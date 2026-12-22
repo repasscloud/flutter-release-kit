@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] - 2026-12-21
+## [0.3.0] - 2026-12-22
 
 ### Added
 
@@ -131,7 +131,6 @@ All notable changes to this package are documented here. The format follows
 - On CI, `FRK_ANDROID_KEYSTORE`, `FRK_ANDROID_STORE_PASSWORD`,
   `FRK_ANDROID_KEY_ALIAS` and `FRK_ANDROID_KEY_PASSWORD` can replace the
   settings file.
-
 - frk for Apple silicon Macs as a standalone binary that needs no Dart SDK:
   `brew install repasscloud/tap/frk`. `tool/release-macos-binary.sh` builds it
   from frk's own source and writes `dist/frk-<version>-aarch64-apple-darwin/`:

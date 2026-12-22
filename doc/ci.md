@@ -6,8 +6,9 @@ is useful for quick builds on every pull request, and for `frk doctor` and
 
 `frk build` and `frk release` never push or upload. On CI that means a job that
 releases must push the commit and tag itself. Uploading to a store is a
-separate, explicit `frk publish <provider>` step, being added in 0.3.0
-(Google Play first); until then, upload artefacts yourself.
+separate, explicit `frk publish <provider>` step. Google Play is supported
+from 0.3.0 (`frk publish google`); App Store Connect uploads follow in 0.4.0,
+so until then upload iOS and macOS builds yourself.
 
 ## Quick builds on every pull request (GitHub Actions)
 

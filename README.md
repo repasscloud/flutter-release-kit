@@ -174,6 +174,9 @@ before the commit changes nothing. The guide explains
 | `frk init` | Create `release.yaml` for this app (`--gradle`: print the signing snippet) |
 | `frk doctor` | Check tools, config, the signing key, certificate expiry and permissions |
 | `frk keys init android` | Create a per-app upload key and its private settings file |
+| `frk keys status` / `frk keys import` | List every key, certificate and profile in the frk store with its expiry; copy existing files in |
+| `frk secrets set\|exists\|delete\|list\|ci-env` | Store and check passwords in the keychain or Secret Service, never printing them |
+| `frk migrate` | Copy frk 0.2 settings and keystores into the frk store, checking every copy |
 | `frk devices` | List devices, emulators and simulators |
 | `frk run [device]` | Run with hot reload, booting the device if needed |
 | `frk build <targets\|all>` | Quick debug-signed build (`--deploy <device>`: install and launch) |
@@ -184,9 +187,17 @@ before the commit changes nothing. The guide explains
 | `frk install <vX.Y.Z> <device>` | Install a released Android build on a device |
 | `frk changelog [vX.Y.Z]` | Print a version's release notes from `CHANGELOG.md` |
 | `frk completion <shell>` | Shell completion for bash, zsh, fish and PowerShell |
+| `frk publish google auth validate` | Check a Play service account can read the app, changing nothing |
+| `frk publish google upload` | Send a verified release's `.aab` to a Play track (`--dry-run`, staged rollouts, release notes) |
+| `frk publish google promote` / `rollout` | Move a release between tracks; raise, halt, resume or complete a staged rollout |
+| `frk publish google listing pull\|diff\|apply` | Keep the Play store listing and release notes in `store/` |
+| `frk publish google tracks` / `check` | What is on each track; what is still needed before Play accepts a release |
+| `frk publish apple auth validate` | Check an App Store Connect API key, read-only |
 
-Every command has `--help`. `--json` works for `version`, `devices` and
-`doctor`, and `-C <path>` runs frk in another folder. The
+Every command has `--help`. `--json` works for `version`, `devices`, `doctor`,
+`keys status`, `secrets list` and `ci-env`, and the read-only `publish`
+commands (`auth validate`, `tracks`, `listing diff`, `check`). `-C <path>` runs
+frk in another folder. The
 [command reference](https://github.com/repasscloud/flutter-release-kit/blob/main/doc/commands.md)
 covers every option, the JSON shapes and the exit codes.
 
@@ -207,9 +218,9 @@ Where frk **runs** (the host):
 
 | Host | frk itself | Can build |
 | --- | --- | --- |
-| macOS | ✓ tested in CI | android, web, ios, macos |
-| Linux | ✓ tested in CI | android, web, linux |
-| Windows | ✓ unit and CLI tests in CI; release flow not yet tested end to end | android, web, windows |
+| macOS | ✓ standalone binary (Apple silicon) | android, web, ios, macos |
+| Linux | ✓ tested in CI; standalone binaries (x86_64, arm64) | android, web, linux |
+| Windows | ✓ through `dart pub global activate`; release flow not yet tested end to end | android, web, windows |
 
 Flutter can't cross-compile desktop or Apple targets. frk says so instead of
 silently skipping a target.

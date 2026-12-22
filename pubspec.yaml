@@ -1,7 +1,7 @@
 name: flutter_release_kit
 description: >-
-  frk: one local CLI to build, deploy to devices and release Flutter apps, with
-  version checks, verified Android signing and per-app keys kept out of the repo.
+  frk: one local CLI to build, release and publish Flutter apps: version checks,
+  verified Android signing, keys kept out of the repo, Google Play on request.
 version: 0.3.0
 repository: https://github.com/repasscloud/flutter-release-kit
 issue_tracker: https://github.com/repasscloud/flutter-release-kit/issues
