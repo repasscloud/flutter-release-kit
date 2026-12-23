@@ -874,6 +874,7 @@ class ReleaseCommand extends FrkCommand {
       ..addFlag('skip-checks', negatable: false, help: 'Skip flutter analyze and flutter test.')
       ..addFlag('skip-unavailable', negatable: false, help: 'With --all, leave out targets this machine cannot build.')
       ..addFlag('offline', negatable: false, help: 'Do not fetch tags from origin first.')
+      ..addFlag('bump', defaultsTo: true, help: 'Raise the build number; --no-bump keeps the one in pubspec.yaml.')
       ..addFlag('abort',
           negatable: false, help: 'Undo the version commit of an interrupted release (with --dry-run: only show it).');
     addTreeShakeFlag();
@@ -892,7 +893,7 @@ class ReleaseCommand extends FrkCommand {
   Future<int> run() async {
     if (args.flag('abort')) {
       noPositional();
-      final ignored = ['all', 'skip-checks', 'skip-unavailable', 'offline', 'tree-shake-icons']
+      final ignored = ['all', 'skip-checks', 'skip-unavailable', 'offline', 'bump', 'tree-shake-icons']
           .where(args.wasParsed)
           .map((o) => '--$o');
       if (ignored.isNotEmpty) {
@@ -910,6 +911,7 @@ class ReleaseCommand extends FrkCommand {
         skipChecks: args.flag('skip-checks'),
         skipUnavailable: args.flag('skip-unavailable'),
         offline: args.flag('offline'),
+        bumpBuild: args.flag('bump'),
         extraArgs: treeShakeArgs);
     return 0;
   }

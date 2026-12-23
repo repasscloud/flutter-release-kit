@@ -270,7 +270,7 @@ The first line gives editors completion and validation. Every setting is in the
   fetched first.
 - `patch`, `minor` and `major` work it out for you.
 - The build number (`+N`) goes up on every build and release, so a store never
-  sees the same one twice.
+  sees the same one twice. `--no-bump` keeps it.
 - Releases are made only from the configured branch, with a clean tree.
 - Prerelease versions (`v1.2.0-rc.1`) are not supported.
 

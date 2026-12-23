@@ -502,7 +502,7 @@ A signed release. In order, frk:
    `release-manifest.json`;
 8. tags the commit.
 
-If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
+If anything fails, or you press Ctrl+C, frk undoes the commit it made. It never pushes.
 
 `patch`, `minor` and `major` pick the next version after the last `vX.Y.Z` tag.
 
@@ -513,6 +513,7 @@ If anything fails, or you press Ctrl+C, frk undoes the commit. It never pushes.
 | `--skip-checks` | Skip `flutter analyze` and `flutter test`. |
 | `--skip-unavailable` | With `--all`, leave out targets this machine can't build. |
 | `--offline` | Don't fetch tags first. |
+| `--no-bump` | Keep the build number in `pubspec.yaml`. If the committed version is already the one released, no commit is made and the current commit is tagged. |
 | `--abort` | Undo the version commit of a release that was killed before it could clean up. With `--dry-run`, only show what it would undo. |
 | `--no-tree-shake-icons` | Keep icon fonts whole (guide 8.9). |
 

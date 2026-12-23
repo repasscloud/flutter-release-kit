@@ -579,6 +579,7 @@ Other options:
 | `--skip-checks` | Don't run `flutter analyze` and `flutter test` (when you've just run them) |
 | `--skip-unavailable` | With `--all`, leave out targets this machine can't build, and list them |
 | `--offline` | Don't fetch tags first (no network). frk warns, because a release made elsewhere would go unseen |
+| `--no-bump` | Keep the build number, e.g. so Android matches a build already in the App Store. Google Play must not have received that number before |
 
 ### 5.4 What frk does, step by step
 
@@ -606,7 +607,7 @@ CHANGELOG.md has no [1.0.0] section (optional for this app).
 - The tag must not exist yet.
 - It must be higher than the highest existing tag (or, on a first release, at
   least the pubspec version).
-- The build number becomes the current one plus 1.
+- The build number becomes the current one plus 1, unless you add `--no-bump`.
 
 ```
 ==> Checking targets

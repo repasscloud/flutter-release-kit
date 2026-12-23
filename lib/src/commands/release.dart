@@ -64,6 +64,7 @@ Future<void> release(
   required bool skipChecks,
   required bool skipUnavailable,
   required bool offline,
+  bool bumpBuild = true,
   List<String> extraArgs = const [],
 }) async {
   final git = Git(cfg.root);
@@ -90,6 +91,7 @@ Future<void> release(
         skipChecks: skipChecks,
         skipUnavailable: skipUnavailable,
         offline: offline,
+        bumpBuild: bumpBuild,
         extraArgs: extraArgs);
   } finally {
     lock?.release();
@@ -107,6 +109,7 @@ Future<void> _release(
   required bool skipChecks,
   required bool skipUnavailable,
   required bool offline,
+  required bool bumpBuild,
   required List<String> extraArgs,
 }) async {
   // 1. Repository state ------------------------------------------------------
@@ -154,9 +157,17 @@ Future<void> _release(
   final current = readPubspecVersion(pubspecText);
   final problem = releaseVersionProblem(requested, lastTag: lastTag, pubspec: current.name);
   if (problem != null) throw FrkException(problem);
-  final newBuild = current.build + 1;
+  if (!bumpBuild && current.build == 0) {
+    throw FrkException('--no-bump needs a build number to keep: pubspec.yaml says $current. '
+        'Set one, e.g. `version: $requested+1`.');
+  }
+  final newBuild = bumpBuild ? current.build + 1 : current.build;
+  final newPubspecText = writePubspecVersion(pubspecText, requested, newBuild);
+  // With --no-bump the committed pubspec.yaml may already say this version.
+  // Then there is nothing to commit, and the tag goes on the current commit.
+  final needsCommit = pubspecDirty || newPubspecText != pubspecText;
   info('Last release: ${lastTag == null ? '(none yet)' : 'v$lastTag'}');
-  info('pubspec.yaml: $current  ->  $requested+$newBuild');
+  info('pubspec.yaml: $current  ->  $requested+$newBuild${bumpBuild ? '' : '  (--no-bump: build number kept)'}');
 
   // 3. Changelog -------------------------------------------------------------
   final changelog = File(p.join(cfg.root, 'CHANGELOG.md'));
@@ -221,7 +232,9 @@ Future<void> _release(
   if (dryRun) {
     step('Dry run: nothing was changed');
     info('Would run checks: ${skipChecks || cfg.checks.isEmpty ? '(skipped)' : cfg.checks.join(', ')}');
-    info('Would commit pubspec.yaml as "release $tag" (version $requested+$newBuild)');
+    info(needsCommit
+        ? 'Would commit pubspec.yaml as "release $tag" (version $requested+$newBuild)'
+        : 'Would make no commit: pubspec.yaml already says $requested+$newBuild');
     info('Would build ${targets.map((t) => t.name).join(', ')} into dist/$tag/ and tag $tag');
     return;
   }
@@ -243,15 +256,19 @@ Future<void> _release(
   // Ctrl-C, undoes the commit and removes dist/vX.Y.Z.
   final artifacts = <Target, List<Artifact>>{};
   await guardInterrupts(() async {
-    step('Committing version $requested+$newBuild');
-    File(cfg.pubspecPath).writeAsStringSync(writePubspecVersion(pubspecText, requested, newBuild));
-    try {
-      git.commitFile('pubspec.yaml', 'release $tag');
-    } catch (_) {
-      // Nothing was committed (a pre-commit hook may have refused). commitFile
-      // has put the index back; put the file back too.
-      File(cfg.pubspecPath).writeAsStringSync(pubspecText);
-      rethrow;
+    if (needsCommit) {
+      step('Committing version $requested+$newBuild');
+      File(cfg.pubspecPath).writeAsStringSync(newPubspecText);
+      try {
+        git.commitFile('pubspec.yaml', 'release $tag');
+      } catch (_) {
+        // Nothing was committed (a pre-commit hook may have refused). commitFile
+        // has put the index back; put the file back too.
+        File(cfg.pubspecPath).writeAsStringSync(pubspecText);
+        rethrow;
+      }
+    } else {
+      step('Version $requested+$newBuild is already committed');
     }
     final commit = git.head;
     try {
@@ -301,12 +318,17 @@ Future<void> _release(
       throwIfInterrupted();
       git.annotatedTag(tag, '${cfg.app} $requested (build $newBuild): ${targets.map((t) => t.name).join(', ')}');
     } catch (e) {
-      stderr.writeln('\nThe release failed; undoing the version commit (no tag was created).');
-      try {
-        git.undoLastCommit();
-      } catch (undoError) {
-        stderr.writeln('Could not undo the commit automatically: $undoError\n'
-            'Run: frk release --abort');
+      // Without a commit of its own, HEAD is the user's work: never undo that.
+      if (needsCommit) {
+        stderr.writeln('\nThe release failed; undoing the version commit (no tag was created).');
+        try {
+          git.undoLastCommit();
+        } catch (undoError) {
+          stderr.writeln('Could not undo the commit automatically: $undoError\n'
+              'Run: frk release --abort');
+        }
+      } else {
+        stderr.writeln('\nThe release failed; no commit was made and no tag was created.');
       }
       if (Directory(dist).existsSync()) Directory(dist).deleteSync(recursive: true);
       rethrow;

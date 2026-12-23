@@ -31,6 +31,50 @@ void main() {
     expect(s.releaseLockReleased(), isTrue, reason: 'the lock is released');
   });
 
+  group('--no-bump', () {
+    test('tags the current commit when it already has the version', () {
+      s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+5\n');
+      s.git(['commit', '-qam', 'prepare 1.1.0']);
+      final head = s.gitOut(['rev-parse', 'HEAD']);
+      final dry = s.frk(['release', 'v1.1.0', 'web', '--no-bump', '--dry-run']);
+      expect(dry.exitCode, 0, reason: output(dry));
+      expect('${dry.stdout}', contains('Would make no commit'));
+      final r = s.frk(['release', 'v1.1.0', 'web', '--no-bump']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(s.pubspecVersion(), '1.1.0+5');
+      expect(s.gitOut(['rev-parse', 'HEAD']), head);
+      expect(s.gitOut(['rev-parse', 'v1.1.0^{commit}']), head);
+      expect(s.exists('dist/v1.1.0/demo-1.1.0+5-web.zip'), isTrue);
+    });
+
+    test('a failed build never undoes a commit frk did not make', () {
+      s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0+5\n');
+      s.git(['commit', '-qam', 'prepare 1.1.0']);
+      final head = s.gitOut(['rev-parse', 'HEAD']);
+      final r = s.frk(['release', 'v1.1.0', 'web', '--no-bump'], env: {'FAKE_FLUTTER': 'fail-build'});
+      expect(r.exitCode, 1, reason: output(r));
+      expect(s.gitOut(['rev-parse', 'HEAD']), head);
+      expect(s.pubspecVersion(), '1.1.0+5');
+      expect(s.gitOut(['tag', '--list', 'v1.1.0']), isEmpty);
+      expect(s.exists('dist/v1.1.0'), isFalse);
+    });
+
+    test('commits a new version name with the same build number', () {
+      final r = s.frk(['release', 'v1.1.0', 'web', '--no-bump']);
+      expect(r.exitCode, 0, reason: output(r));
+      expect(s.pubspecVersion(), '1.1.0+5');
+      expect(s.gitOut(['log', '-1', '--format=%s']), 'release v1.1.0');
+    });
+
+    test('needs a build number to keep', () {
+      s.write('pubspec.yaml', 'name: demo\nversion: 1.1.0\n');
+      s.git(['commit', '-qam', 'no build number']);
+      final r = s.frk(['release', 'v1.1.0', 'web', '--no-bump']);
+      expect(r.exitCode, 1);
+      expect('${r.stderr}', contains('--no-bump needs a build number'));
+    });
+  });
+
   test('the release manifest describes the artefacts without host details', () {
     expect(s.frk(['release', 'v1.1.0', 'web']).exitCode, 0);
     final m = jsonDecode(s.read('dist/v1.1.0/release-manifest.json')) as Map<String, dynamic>;

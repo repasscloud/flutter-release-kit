@@ -4,6 +4,15 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - Unreleased
+
+### Added
+
+- `frk release --no-bump` keeps the build number in `pubspec.yaml`, for example
+  to give Android the build number the App Store already has. When the
+  committed version is already the one being released, frk makes no commit and
+  tags the current one; if the build then fails, it leaves your commits alone.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
