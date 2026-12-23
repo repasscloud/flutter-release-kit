@@ -1,12 +1,13 @@
 name: CI
 
-# Pull requests get one quick Ubuntu job, to save runner minutes. The slower
-# checks run only on pushes to main and when started by hand from the Actions
-# tab: tests on stable, beta, the three previous stable releases and the lowest
-# allowed SDK, plus package validation and the completion shells.
+# Pull requests and pushes to dev get one quick Ubuntu job, to save runner
+# minutes. The slower checks run only on pushes to main and when started by hand
+# from the Actions tab: tests on stable, beta, the three previous stable
+# releases and the lowest allowed SDK, plus package validation and the
+# completion shells.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
     paths-ignore:
       - '**.md'
@@ -39,7 +40,7 @@ jobs:
 
   versions:
     name: Pick Dart versions
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
