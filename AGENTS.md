@@ -8,6 +8,9 @@ releases Flutter apps. Read `CONTRIBUTING.md` and `doc/architecture.md` first.
 - **Never touch files matching `script-*.sh`** in the repository root. They are
   the maintainer's private, git-ignored scripts. Do not move, edit, format, run,
   `chmod`, stage or reference them.
+- All work goes to `dev`: branch from it, push to it and target pull requests
+  at it. `main` holds only releases. Merge `dev` into `main` only when the
+  maintainer says a release is ready, and never commit to `main` directly.
 - Stage explicit paths (`git add path/to/file`). Never `git add -A`, `git add .`,
   `git clean`, `git reset --hard` or force-push.
 - Keep the release philosophy: `frk build` and `frk release` stay offline and

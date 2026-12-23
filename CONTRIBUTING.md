@@ -26,7 +26,7 @@ You need the Dart SDK (3.6 or later). Flutter is only needed to try frk on a
 real app; the tests use a fake `flutter`.
 
 ```sh
-git clone https://github.com/repasscloud/flutter-release-kit.git
+git clone --branch dev https://github.com/repasscloud/flutter-release-kit.git
 cd flutter-release-kit
 dart pub get
 dart run bin/frk.dart --help
@@ -41,8 +41,8 @@ dart pub global activate --source path .
 ## Checks
 
 CI runs these on Linux only, to save runner minutes: pull requests get one
-quick job on the latest stable Dart, and the slower checks run after a merge to
-main. Those test on Dart stable, beta (allowed to fail), the three stable
+quick job on the latest stable Dart, and the slower checks run when a release is
+merged to `main`. Those test on Dart stable, beta (allowed to fail), the three stable
 releases before the current one, and the lowest SDK `pubspec.yaml` allows. The
 list of releases is worked out on each run, so it never needs updating. macOS
 and Windows are commented out in `.github/workflows/ci.yml`. Run the checks
@@ -74,6 +74,9 @@ FRK_LIVE_PLAY=1 FRK_PLAY_SERVICE_ACCOUNT=~/key.json FRK_LIVE_PLAY_PACKAGE=com.ex
 
 ## Making a change
 
+- Work happens on `dev`. Branch from it and open your pull request against it,
+  not `main` (GitHub offers `main` by default). `main` holds only releases:
+  `dev` is merged into it when a release is ready.
 - Read [doc/architecture.md](doc/architecture.md) for the layout and the rules
   the code follows.
 - Every fixed bug needs a regression test. Every new option needs a test and a
@@ -118,12 +121,15 @@ before it passed:
 
 A failed build publishes nothing. To release:
 
-1. Make sure `main` is green.
-2. Set the new version in `pubspec.yaml` and in `packageVersion` in
+1. Make sure `dev` holds everything for the release and its checks pass. The
+   slower checks don't run on pushes to `dev`; start them by hand with
+   `gh workflow run ci.yml --ref dev`.
+2. On `dev`, set the new version in `pubspec.yaml` and in `packageVersion` in
    `lib/src/links.dart` (a test checks they match).
 3. In `CHANGELOG.md`, replace `Unreleased` in `## [X.Y.Z] - Unreleased` with
    the release date (`YYYY-MM-DD`).
-4. Merge that to `main`, then tag the merged commit and push the tag:
+4. Merge `dev` into `main`. When `main` is green, tag the merged commit and
+   push the tag:
 
    ```sh
    git switch main && git pull
